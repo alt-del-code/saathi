@@ -320,6 +320,23 @@ async function intakeTurn(text) {
       state.pending = null;
       return nextQuestion();
     }
+    // People answer naturally: "இல்லை, 98450 12346" or just repeat the value. Try reading the
+    // reply as a fresh answer to the same question before asking for a plain yes/no.
+    const canCorrect = res.yes === null || ["phone", "age", "since", "name"].includes(p.field);
+    if (canCorrect) {
+      const again = await api("/api/intake", { lang: state.lang, field: p.field, transcript: text, context: patient.answers });
+      if (again.emergency?.flag) return triggerEmergency(again.emergency.reason_en, text);
+      const usable = again.understood && again.confidence !== "low" && again.value && (p.field !== "phone" || String(again.value).length === 10);
+      if (usable && String(again.value) === String(p.res.value) && res.yes !== false) {
+        commit(p.field, p.res, p.text); // they repeated the same value: that's a yes
+        state.pending = null;
+        return nextQuestion();
+      }
+      if (usable && String(again.value) !== String(p.res.value)) {
+        state.pending = null;
+        return readBack(p.field, again, text);
+      }
+    }
     if (res.yes === false) {
       state.pending = null;
       return ask(p.field);
@@ -352,17 +369,18 @@ async function intakeTurn(text) {
 
   const isNone = /^no known allergies/i.test(res.value || "");
   const needsReadback = field === "phone" || field === "since" || (field === "allergies" && !isNone) || res.confidence === "medium";
-  if (needsReadback) {
-    state.pending = { field, res, text };
-    showPending(field, res, text);
-    const v = field === "phone" ? spacedPhone(res.value) : field === "since" ? `${patient.transcripts.problem || ""}, ${text}` : text;
-    const line = res.readback_native || fill(field === "phone" ? L().readbackPhone : L().readbackSaid, { v });
-    setMic("busy");
-    await say(line);
-    return;
-  }
+  if (needsReadback) return readBack(field, res, text);
   commit(field, res, text);
   return nextQuestion();
+}
+
+async function readBack(field, res, text) {
+  state.pending = { field, res, text };
+  showPending(field, res, text);
+  const v = field === "phone" ? spacedPhone(res.value) : field === "since" ? `${patient.transcripts.problem || ""}, ${text}` : text;
+  const line = res.readback_native || fill(field === "phone" ? L().readbackPhone : L().readbackSaid, { v });
+  setMic("busy");
+  await say(line);
 }
 
 const spacedPhone = (p) => (String(p).length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : String(p).split("").join(" "));
@@ -498,7 +516,12 @@ async function addAlert(p) {
 // and keeps the patient mic locked while Saathi is talking.
 async function doctorTurn(fn) {
   if (state.listening === "patient") stopListening();
-  if (state.busy) return toast("Saathi is still talking with the patient. Try again in a moment.");
+  if (state.busy) {
+    // wait for Saathi to finish the current sentence instead of dropping the doctor's action
+    toast("Waiting for Saathi to finish speaking…", 2500);
+    for (let i = 0; i < 120 && state.busy; i++) await new Promise((r) => setTimeout(r, 250));
+    if (state.busy) return toast("Saathi is still busy with the patient. Try again in a moment.");
+  }
   state.busy = true;
   setMic("busy");
   try {
@@ -555,13 +578,15 @@ async function doctorSpeaksNow(text) {
   }
   let out = res.text;
   let back = res.back_translation;
-  if (res.source !== "claude" && res.matched === false) {
+  if (res.source !== "claude") {
+    // Demo mode: translate the doctor's whole sentence on this device; the phrase list is only a fallback.
     const local = await browserTranslate(text, "en", patient.lang);
     if (local) {
       out = local;
       back = (await browserTranslate(local, patient.lang, "en")) || "(translated on this device)";
-    } else {
-      back = device.status === "downloading" ? "The translator is still downloading. Sent in English this time; try again in a moment." : "This line isn't in the built-in phrase list and this browser has no on-device translator. Add an API key for free translation.";
+    } else if (!res.matched) {
+      out = text;
+      back = device.status === "downloading" ? "The translator is still downloading. Sent in English this time; try again in a moment." : "Not translated: this browser has no on-device translator and the sentence isn't in the phrase list. Add an API key for full translation.";
     }
   }
   entry.sub = out;
@@ -716,10 +741,10 @@ async function structurePlan() {
   try {
     const body = { dictation: patient.dictation, lang: patient.lang, patient: { age: patient.age, allergies: patient.answers.allergies, problem: patient.english.problem } };
     let plan = await api("/api/careplan", body);
-    if (plan.source !== "claude" && plan.untranslated?.length) {
+    if (plan.source !== "claude" && plan.to_translate?.length) {
       btn.textContent = "Translating…";
       const natives = {};
-      for (const line of plan.untranslated) {
+      for (const line of plan.to_translate || []) {
         const t = await browserTranslate(line, "en", patient.lang);
         if (t) natives[line] = t;
       }
@@ -761,7 +786,7 @@ function addMedCard(plan) {
   const rows = plan.medicines
     .map(
       (m) => `<div class="mc-row">
-        <div class="mc-name">${esc(m.name)}</div>
+        <div class="mc-name">${esc(m.name)}${m.name_native ? ` <span class="hint">· ${esc(m.name_native)}</span>` : ""}</div>
         <div class="mc-purpose">${esc(m.purpose_native)}</div>
         <div class="mc-times">
           ${["m", "a", "n"].map((k) => { const on = k === "m" ? m.morning : k === "a" ? m.afternoon : m.night; const lab = k === "m" ? ui.morning : k === "a" ? ui.afternoon : ui.night; return `<div class="mc-time ${k} ${on ? "on" : ""}">${ICON[k]}<span>${esc(lab)}</span><span class="pill">${on ? "1" : "–"}</span></div>`; }).join("")}
@@ -901,6 +926,7 @@ function consultPanel(p) {
       <button class="ptt ${state.listening === "doctor" ? "listening" : ""}" id="doctorPtt" type="button"><span class="ptt-ico">${MIC_SVG}</span><span><b>${state.listening === "doctor" ? "Listening… tap to send" : "Doctor: tap and speak"}</b><small id="doctorInterim">English → ${esc(lang.native)}</small></span></button>
       <button class="ptt patient" type="button" id="doctorSample"><span class="ptt-ico"><svg viewBox="0 0 24 24"><path d="M4 12h3l2-5 4 10 2-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span><b>Try a sample question</b><small>“${esc(DOCTOR_SAMPLES.interpreter)}”</small></span></button>
     </div>
+    <form class="row doctor-type" id="doctorTypeForm" style="margin-top:10px"><input id="doctorTypeInput" type="text" autocomplete="off" placeholder="…or type what the doctor says, in English" /><button class="btn btn-outline btn-sm" type="submit">Send to patient</button></form>
     <div class="log" id="log">${log}</div>
   </div>`;
 }
@@ -942,6 +968,12 @@ function wireDetail(p) {
   $("#doctorPtt")?.addEventListener("click", (e) => (ensureDevice(), doctorListen("doctor", e.currentTarget)));
   $("#doctorSample")?.addEventListener("click", () => (ensureDevice(), doctorSpeaks(DOCTOR_SAMPLES.interpreter)));
   $("#dictateBtn")?.addEventListener("click", (e) => doctorListen("dictation", e.currentTarget));
+  $("#doctorTypeForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    ensureDevice();
+    const v = $("#doctorTypeInput").value.trim();
+    if (v) doctorSpeaks(v);
+  });
   $("#dictSample")?.addEventListener("click", () => {
     p.dictation = DOCTOR_SAMPLES.dictation;
     render();

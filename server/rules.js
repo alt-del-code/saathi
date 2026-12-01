@@ -39,8 +39,8 @@ export function detectEmergency(transcript) {
 // ---------- Yes / No ----------
 // Latin words are whole tokens; Indic words are stems so polite suffixes still match
 // ("இல்லைங்க", "ಇಲ್ಲಾ", "లేదండి", "అవునండి", "ಹೌದ್ರಿ").
-const YES = ["yes", "yeah", "yep", "ok", "okay", "correct", "right", "sure", "haan", "ha", "ஆம்", "ஆமா", "சரி", "ஓகே", "ம்ம்", "ಹೌದ", "ಸರಿ", "ಓಕೆ", "ಹೂಂ", "ಹಾ", "అవున", "సరే", "ఓకే", "హా", "हाँ", "हां", "हा", "जी", "ठीक", "सही"];
-const NO = ["no", "nope", "not", "wrong", "incorrect", "isn't", "nahi", "nahin", "இல்ல", "வேண்டா", "தப்பு", "ಇಲ್ಲ", "ಬೇಡ", "ತಪ್ಪು", "లేదు", "లేదం", "వద్దు", "తప్పు", "नहीं", "नही", "गलत", "ग़लत"];
+const YES = ["yes", "yeah", "yep", "ok", "okay", "correct", "right", "sure", "exactly", "absolutely", "true", "perfect", "fine", "haan", "ha", "ஆம்", "ஆமா", "சரி", "ஓகே", "ம்ம்", "அப்படி", "அதே", "கரெக்ட்", "ரைட்", "ಹೌದ", "ಸರಿ", "ಓಕೆ", "ಹೂಂ", "ಹಾ", "ಅದೇ", "ಕರೆಕ್ಟ್", "ಹಾಗೆ", "అవున", "సరే", "ఓకే", "హా", "అదే", "కరెక్ట్", "సరిగ్గా", "అలాగే", "हाँ", "हां", "हा", "जी", "ठीक", "सही", "बिल्कुल", "बिलकुल", "करेक्ट", "वही"];
+const NO = ["no", "nope", "not", "wrong", "incorrect", "isn't", "nahi", "nahin", "இல்ல", "வேண்டா", "தப்பு", "தப்பா", "தவறு", "கிடையாது", "அல்ல", "ಅಲ್ಲ", "ತಪ್ಪಾ", "ಬೇಡ", "కాదు", "తప్పా", "ಇಲ್ಲ", "ಬೇಡ", "ತಪ್ಪು", "లేదు", "లేదం", "వద్దు", "తప్పు", "नहीं", "नही", "गलत", "ग़लत"];
 const NO_TOKENS = ["ना", "न"]; // too short to match inside words
 
 export function detectYesNo(transcript) {
@@ -254,11 +254,13 @@ const CLAUSE_STARTS = () => [
   ...MED_INFO.filter((m) => !["eyedrops", "ointment"].includes(m.purpose)).flatMap((m) => m.keys),
   "cbc", "blood test", "urine test", "x-ray", "xray", "scan", "ecg", "ultrasound",
   "review", "follow up", "follow-up", "come back", "revisit",
-  "drink", "take rest", "avoid", "plenty of", "don't", "do not", "dont", "wear", "wash", "use less",
+  "drink", "take rest", "take a break", "avoid", "plenty of", "don't", "do not", "dont", "wear", "wash", "use less",
 ];
 function splitClauses(text) {
   const keys = CLAUSE_STARTS().sort((a, b) => b.length - a.length).map(escapeRe).join("|");
-  return text.replace(new RegExp(`([^.;!?\\s])\\s+(?=(?:${keys})\\b)`, "gi"), "$1. ");
+  return text
+    .replace(new RegExp(`([^.;!?\\s])\\s+(?=(?:${keys})\\b)`, "gi"), "$1. ")
+    .replace(/([^.;!?\s])\s+(?=(?!(?:the|use|apply|put|your|both|each|left|right)\b)[a-z]{4,}\s+(?:eye drops?|ointment|cream|gel)\b)/gi, "$1. ");
 }
 
 export function parseDictation(dictation) {
@@ -303,7 +305,11 @@ export function parseDictation(dictation) {
 function parseMedicine(raw, info) {
   const s = raw.toLowerCase();
   let morning = false, afternoon = false, night = false;
-  if (/(three times|3 times|thrice|\btds\b|1-1-1|every 8 hours)/.test(s)) morning = afternoon = night = true;
+  let perDay = 0;
+  if (/(four times|4 times|\bqid\b|every 6 hours)/.test(s)) {
+    morning = afternoon = night = true;
+    perDay = 4;
+  } else if (/(three times|3 times|thrice|\btds\b|1-1-1|every 8 hours)/.test(s)) morning = afternoon = night = true;
   else if (/(twice|two times|2 times|\bbd\b|1-0-1|morning and night|morning and evening)/.test(s)) morning = night = true;
   else {
     if (/morning|breakfast/.test(s)) morning = true;
@@ -325,7 +331,7 @@ function parseMedicine(raw, info) {
         ? info.keys.find((k) => s.includes(k))
         : (s.match(/(?:tablet|tab|capsule|syrup)\s+([a-z]+)/) || [])[1] || "medicine";
   const name = cap(nameMatch) + (dose ? ` ${dose.replace(/\s+/, " ")}` : "");
-  return { name, purpose: info ? info.purpose : "general", morning, afternoon, night, food, days, note_en: cap(raw) };
+  return { name, purpose: info ? info.purpose : "general", morning, afternoon, night, per_day: perDay, food, days, note_en: cap(raw) };
 }
 
 function cap(s) {
@@ -337,7 +343,7 @@ function cap(s) {
 export const T = {
   ta: {
     purpose: { eyedrops: "கண் சொட்டு மருந்து", ointment: "தடவும் களிம்பு", fever: "காய்ச்சல், வலிக்கான மாத்திரை", pain: "வலி மாத்திரை", allergy: "சளி, அலர்ஜி மாத்திரை", antibiotic: "கிருமி நாசினி மாத்திரை, முழுசா சாப்பிடுங்க", acidity: "வயிற்று எரிச்சல் மாத்திரை", ors: "உப்பு சர்க்கரை கரைசல்", sugar: "சர்க்கரை மாத்திரை", bp: "பிபி மாத்திரை", vitamin: "சத்து மாத்திரை", cough: "இருமல் மருந்து", vaccine: "தடுப்பூசி", general: "மருந்து" },
-    morning: "காலை", afternoon: "மதியம்", night: "இரவு",
+    morning: "காலை", afternoon: "மதியம்", night: "இரவு", fourTimes: "தினமும் 4 முறை (காலை, மதியம், மாலை, இரவு)",
     food: { after: "சாப்பிட்ட பிறகு", before: "சாப்பிடுவதற்கு முன்", any: "" },
     days: (n) => `${n} நாட்கள்`,
     intro: "டாக்டர் அறிவுரை.",
@@ -352,7 +358,7 @@ export const T = {
   },
   kn: {
     purpose: { eyedrops: "ಕಣ್ಣಿನ ಡ್ರಾಪ್ಸ್", ointment: "ಹಚ್ಚುವ ಮುಲಾಮು", fever: "ಜ್ವರ ಮತ್ತು ನೋವಿನ ಮಾತ್ರೆ", pain: "ನೋವಿನ ಮಾತ್ರೆ", allergy: "ನೆಗಡಿ, ಅಲರ್ಜಿ ಮಾತ್ರೆ", antibiotic: "ಸೋಂಕಿನ ಮಾತ್ರೆ, ಪೂರ್ತಿ ಕೋರ್ಸ್ ಮುಗಿಸಿ", acidity: "ಹೊಟ್ಟೆ ಉರಿ ಮಾತ್ರೆ", ors: "ಉಪ್ಪು ಸಕ್ಕರೆ ನೀರು", sugar: "ಶುಗರ್ ಮಾತ್ರೆ", bp: "ಬಿಪಿ ಮಾತ್ರೆ", vitamin: "ವಿಟಮಿನ್ ಮಾತ್ರೆ", cough: "ಕೆಮ್ಮಿನ ಔಷಧಿ", vaccine: "ಲಸಿಕೆ", general: "ಔಷಧಿ" },
-    morning: "ಬೆಳಿಗ್ಗೆ", afternoon: "ಮಧ್ಯಾಹ್ನ", night: "ರಾತ್ರಿ",
+    morning: "ಬೆಳಿಗ್ಗೆ", afternoon: "ಮಧ್ಯಾಹ್ನ", night: "ರಾತ್ರಿ", fourTimes: "ದಿನಕ್ಕೆ 4 ಬಾರಿ (ಬೆಳಿಗ್ಗೆ, ಮಧ್ಯಾಹ್ನ, ಸಂಜೆ, ರಾತ್ರಿ)",
     food: { after: "ಊಟದ ನಂತರ", before: "ಊಟದ ಮೊದಲು", any: "" },
     days: (n) => `${n} ದಿನ`,
     intro: "ಡಾಕ್ಟರ್ ಸಲಹೆ.",
@@ -367,7 +373,7 @@ export const T = {
   },
   te: {
     purpose: { eyedrops: "కంటి చుక్కల మందు", ointment: "రాసే ఆయింట్‌మెంట్", fever: "జ్వరం, నొప్పి మాత్ర", pain: "నొప్పి మాత్ర", allergy: "జలుబు, అలర్జీ మాత్ర", antibiotic: "ఇన్ఫెక్షన్ మాత్ర, కోర్సు పూర్తిగా వేసుకోండి", acidity: "కడుపు మంట మాత్ర", ors: "ఉప్పు చక్కెర నీళ్ళు", sugar: "షుగర్ మాత్ర", bp: "బీపీ మాత్ర", vitamin: "విటమిన్ మాత్ర", cough: "దగ్గు మందు", vaccine: "టీకా", general: "మందు" },
-    morning: "ఉదయం", afternoon: "మధ్యాహ్నం", night: "రాత్రి",
+    morning: "ఉదయం", afternoon: "మధ్యాహ్నం", night: "రాత్రి", fourTimes: "రోజుకు 4 సార్లు (ఉదయం, మధ్యాహ్నం, సాయంత్రం, రాత్రి)",
     food: { after: "భోజనం తర్వాత", before: "భోజనానికి ముందు", any: "" },
     days: (n) => `${n} రోజులు`,
     intro: "డాక్టర్ సలహా.",
@@ -382,7 +388,7 @@ export const T = {
   },
   hi: {
     purpose: { eyedrops: "आँख की बूँदें", ointment: "लगाने वाली मरहम", fever: "बुखार और दर्द की गोली", pain: "दर्द की गोली", allergy: "सर्दी, एलर्जी की गोली", antibiotic: "इन्फेक्शन की गोली, पूरा कोर्स करें", acidity: "पेट की जलन की गोली", ors: "नमक चीनी का घोल", sugar: "शुगर की गोली", bp: "बीपी की गोली", vitamin: "विटामिन की गोली", cough: "खांसी की दवा", vaccine: "टीका", general: "दवा" },
-    morning: "सुबह", afternoon: "दोपहर", night: "रात",
+    morning: "सुबह", afternoon: "दोपहर", night: "रात", fourTimes: "दिन में 4 बार (सुबह, दोपहर, शाम, रात)",
     food: { after: "खाने के बाद", before: "खाने से पहले", any: "" },
     days: (n) => `${n} दिन`,
     intro: "डॉक्टर की सलाह।",
@@ -397,7 +403,7 @@ export const T = {
   },
   en: {
     purpose: { eyedrops: "eye drops", ointment: "ointment to apply", fever: "fever and pain tablet", pain: "pain tablet", allergy: "cold and allergy tablet", antibiotic: "infection tablet, finish the full course", acidity: "acidity tablet", ors: "salt and sugar drink", sugar: "sugar tablet", bp: "BP tablet", vitamin: "vitamin tablet", cough: "cough medicine", vaccine: "vaccine", general: "medicine" },
-    morning: "morning", afternoon: "afternoon", night: "night",
+    morning: "morning", afternoon: "afternoon", night: "night", fourTimes: "4 times a day (morning, afternoon, evening, night)",
     food: { after: "after food", before: "before food", any: "" },
     days: (n) => `for ${n} days`,
     intro: "Doctor's advice.",
@@ -417,6 +423,7 @@ const ADVICE = [
   { keys: ["drink", "fluids", "water more", "more water", "plenty of water"], en: "Drink more water.", ta: "நிறைய தண்ணீர் குடியுங்கள்.", kn: "ಹೆಚ್ಚು ನೀರು ಕುಡಿಯಿರಿ.", te: "నీళ్ళు ఎక్కువగా తాగండి.", hi: "ज़्यादा पानी पीजिए।" },
   { keys: ["rest", "take rest"], en: "Take good rest.", ta: "நன்றாக ஓய்வு எடுங்கள்.", kn: "ಚೆನ್ನಾಗಿ ವಿಶ್ರಾಂತಿ ತೆಗೆದುಕೊಳ್ಳಿ.", te: "బాగా విశ్రాంతి తీసుకోండి.", hi: "अच्छे से आराम कीजिए।" },
   { keys: ["mobile", "phone", "phones", "screen", "screens", "tv", "television"], en: "Use the mobile phone and TV less, to rest your eyes.", ta: "கண்களுக்கு ஓய்வு கொடுக்க, மொபைல் போன், டிவி பார்ப்பதைக் குறையுங்கள்.", kn: "ಕಣ್ಣಿಗೆ ವಿಶ್ರಾಂತಿ ಸಿಗಲು ಮೊಬೈಲ್, ಟಿವಿ ನೋಡುವುದನ್ನು ಕಡಿಮೆ ಮಾಡಿ.", te: "కళ్ళకు విశ్రాంతి కోసం మొబైల్, టీవీ చూడటం తగ్గించండి.", hi: "आँखों को आराम देने के लिए मोबाइल और टीवी कम देखिए।" },
+  { keys: ["computer", "laptop", "take a break", "20 minutes"], en: "Every 20 minutes, look away from the screen and rest your eyes.", ta: "ஒவ்வொரு 20 நிமிடத்துக்கும் கணினியிலிருந்து கண்களை விலக்கி ஓய்வு கொடுங்கள்.", kn: "ಪ್ರತಿ 20 ನಿಮಿಷಕ್ಕೊಮ್ಮೆ ಕಂಪ್ಯೂಟರ್‌ನಿಂದ ಕಣ್ಣು ತೆಗೆದು ವಿಶ್ರಾಂತಿ ಕೊಡಿ.", te: "ప్రతి 20 నిమిషాలకు కంప్యూటర్ నుండి చూపు తిప్పి కళ్ళకు విశ్రాంతి ఇవ్వండి.", hi: "हर 20 मिनट पर कंप्यूटर से नज़र हटाकर आँखों को आराम दीजिए।" },
   { keys: ["rub"], en: "Do not rub your eyes.", ta: "கண்களைக் கசக்காதீர்கள்.", kn: "ಕಣ್ಣುಗಳನ್ನು ಉಜ್ಜಬೇಡಿ.", te: "కళ్ళను నలపకండి.", hi: "आँखें मत मलिए।" },
   { keys: ["oily", "spicy", "fried", "outside food", "junk"], en: "Avoid oily, spicy and outside food.", ta: "எண்ணெய், காரம், வெளி உணவு தவிர்க்கவும்.", kn: "ಎಣ್ಣೆ, ಖಾರ, ಹೊರಗಿನ ಊಟ ಬೇಡ.", te: "నూనె, కారం, బయటి ఆహారం తినకండి.", hi: "तेल, मिर्च-मसाले और बाहर का खाना मत खाइए।" },
   { keys: ["less salt", "reduce salt", "avoid salt", "low salt"], en: "Eat less salt.", ta: "உப்பைக் குறைத்துச் சாப்பிடுங்கள்.", kn: "ಉಪ್ಪು ಕಡಿಮೆ ತಿನ್ನಿ.", te: "ఉప్పు తక్కువగా తినండి.", hi: "नमक कम खाइए।" },
@@ -479,9 +486,10 @@ export function diagnosisNative(diagnosisEn, lang) {
 export function renderPlan(plan, lang, natives = {}) {
   const L = T[lang] || T.en;
   const untranslated = [];
+  const soft = []; // has a simple fallback line, but a faithful translation is better
   const nat = (en) => (lang === "en" ? en : natives[en] || null);
   const medicines = plan.medicines.map((m) => {
-    const times = [m.morning && L.morning, m.afternoon && L.afternoon, m.night && L.night].filter(Boolean).join(", ");
+    const times = m.per_day === 4 ? L.fourTimes : [m.morning && L.morning, m.afternoon && L.afternoon, m.night && L.night].filter(Boolean).join(", ");
     return {
       ...m,
       purpose_native: m.purpose_native || L.purpose[m.purpose] || L.purpose.general,
@@ -507,21 +515,28 @@ export function renderPlan(plan, lang, natives = {}) {
     ? plan.advice_native
     : (plan.advice_en || []).flatMap((a) => {
         const hits = adviceMatches(a);
-        if (hits.length) return hits.map((h) => h[lang] || h.en);
+        const words = a.split(/\s+/).length;
+        const covered = hits.length && words <= 5 + hits.length * 5;
+        if (covered) return hits.map((h) => h[lang] || h.en);
         const n = nat(a);
-        if (!n) untranslated.push(a);
-        return [n || a];
+        if (n) return [n];
+        if (lang !== "en") soft.push(a); // ask the browser to translate the whole clause
+        if (hits.length) return hits.map((h) => h[lang] || h.en); // until then, the closest simple lines
+        untranslated.push(a);
+        return [a];
       });
 
+  medicines.forEach((m) => (m.name_native = lang === "en" ? "" : m.name_native || natives[m.name] || ""));
+  const untranslated_names = lang === "en" ? [] : medicines.filter((m) => !m.name_native).map((m) => m.name);
   const parts = [L.intro];
   if (diag) parts.push(L.diagnosis(diag));
-  medicines.forEach((m, i) => parts.push(L.med(i + 1, m.name, m.purpose_native, m.times_native, m.food_native, m.days_native, unitOf(m)).replace(/\s+/g, " ").replace(/ \./g, ".")));
+  medicines.forEach((m, i) => parts.push(L.med(i + 1, m.name_native || m.name, m.purpose_native, m.times_native, m.food_native, m.days_native, unitOf(m)).replace(/\s+/g, " ").replace(/ \./g, ".")));
   if (tests_native.length) parts.push(L.tests(tests_native.join(", ")));
   const stop = (x) => (/[.!?।]$/.test(x.trim()) ? x.trim() : `${x.trim()}${lang === "hi" ? "।" : "."}`);
   if (advice_native.length) parts.push(`${L.adviceLabel}: ${[...new Set(advice_native)].map(stop).join(" ")}`);
   if (plan.follow_up_days) parts.push(L.followUp(plan.follow_up_days));
   parts.push(L.danger);
-  return { ...plan, diagnosis_native: diag, medicines, tests_native, advice_native: [...new Set(advice_native)], untranslated: lang === "en" ? [] : untranslated, voice_script_native: parts.join(" ") };
+  return { ...plan, diagnosis_native: diag, medicines, tests_native, advice_native: [...new Set(advice_native)], untranslated: lang === "en" ? [] : untranslated, untranslated_names, to_translate: lang === "en" ? [] : [...new Set([...untranslated, ...untranslated_names, ...soft])], voice_script_native: parts.join(" ") };
 }
 
 // ---------- Grounded Q&A over the approved plan ----------
@@ -566,14 +581,18 @@ export function phrasebookTranslate(text, from, to) {
       .filter((p) => p && p.trim());
     if (parts.length > 1) {
       const outs = parts.map((p) => phrasebookTranslate(p, from, to));
-      return { text: outs.map((o) => o.text).join(" "), back_translation: outs.map((o) => o.back_translation).join(" "), matched: outs.some((o) => o.matched) };
+      // all-or-nothing: a half-translated sentence (or a wrong stock phrase) is worse than none
+      if (!outs.every((o) => o.matched)) return { text, back_translation: text, matched: false };
+      return { text: outs.map((o) => o.text).join(" "), back_translation: outs.map((o) => o.back_translation).join(" "), matched: true };
     }
     let best = null, bestScore = 0;
     for (const p of PHRASES) {
       const score = p.keys.filter((k) => t.includes(k)).length;
       if (score > bestScore) { best = p; bestScore = score; }
     }
-    if (best && to in best) return { text: best[to], back_translation: best.en, matched: true };
+    // strong match only: every key of the phrase is present, and the sentence is not much longer than the phrase
+    const strong = best && bestScore === best.keys.length && t.split(" ").length <= best.en.split(" ").length + 4;
+    if (strong && to in best) return { text: best[to], back_translation: best.en, matched: true };
     return { text, back_translation: text, matched: false };
   }
   // patient language -> English: report the medical keywords we recognised
