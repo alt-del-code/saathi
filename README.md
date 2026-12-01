@@ -31,7 +31,7 @@ First-time visitors get a short intro and a **▶ Guided demo**: both stories (T
 When the next step belongs to someone else, a hint shows where the journey continues ("Next: the front desk calls her in → View as Front desk"). On phones the views become tabs.
 
 - It starts with **no API key** in *Offline mode*: built-in rules for Tamil, Kannada, Telugu, Hindi and English. The full flow works.
-- In demo mode, anything the doctor says that isn't in the built-in phrase list is translated **on the computer** by Chrome's built-in translator (Translator API). The language model downloads once when the patient taps their language; the console shows *On-device translation · ready*. Nothing the doctor says reaches the patient in English without a warning on the console.
+- In offline mode, anything the doctor says that isn't in the built-in phrase list is translated **on the computer** by Chrome's built-in translator (Translator API). The language model downloads once when the patient taps their language; the console shows *On-device translation · ready*. Nothing the doctor says reaches the patient in English without a warning on the console.
 - For free-form understanding and translation, add an Anthropic key and restart:
 
   ```bash
@@ -47,7 +47,7 @@ Without Docker (Node 20+):
 npm install
 npm start          # http://localhost:3000
 npm test           # checks on the demo-video lines, no key needed
-npm run e2e        # with the app running: both demo scenarios + front desk in headless Chrome (27 checks)
+npm run e2e        # with the app running: both demo scenarios + front desk in headless Chrome (40 checks)
 ```
 
 ### Browser and voice notes
@@ -104,23 +104,28 @@ Browser (Chrome)                          Node.js server (no framework)
 
 | File | What it does |
 |---|---|
-| `server/index.js` | Static files + JSON API, body limits, no secrets needed |
+| `server/index.js` | Static files + JSON API, body limits, per-client rate limit, no secrets needed |
+| `server/client-key.js` | Rate-limit key per client (IPv4 address or IPv6 /64) |
 | `server/ai.js` | One function per task. Claude with JSON-schema structured output and server-side refusal fallback; any failure falls back to rules |
 | `server/rules.js` | Demo brain: multilingual emergency keywords, yes/no, numbers in 5 scripts, symptoms → department, dictation parser, patient-language care-plan templates, phrasebook interpreter |
 | `public/js/app.js` | Conversation state machine, phone UI, console, interpreter, care plan |
+| `public/js/seed.js` | Sample hospital: 6 departments, 8 doctors, 30 patients in 5 languages |
+| `public/js/tour.js` | ▶ Guided demo: plays both stories through the real app with captions |
 | `public/js/i18n.js` | Every patient-facing sentence in Tamil, Kannada, Telugu, Hindi and English |
 | `public/js/speech.js` | Speech-to-text and text-to-speech wrappers |
-| `test/rules.test.js` | Checks on the exact demo lines |
-| `docs/` | Pitch deck text and demo video script |
+| `test/rules.test.js` | Unit checks on the exact demo lines (`npm test`) |
+| `test/e2e.mjs` | Both stories, every view and the guided demo in headless Chrome (`npm run e2e`) |
+| `docs/` | Pitch deck (text + `Saathi-pitch-deck.pdf`) and demo video script |
 
 ### Environment variables
 
 | Variable | Default | |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | *(empty)* | Optional. Empty means demo mode. |
+| `ANTHROPIC_API_KEY` | *(empty)* | Optional. Empty means offline mode (built-in rules). |
 | `CLAUDE_MODEL` | `claude-opus-5-5` | |
 | `CLAUDE_EFFORT` | `low` | Kept low so voice turns stay quick |
 | `PORT` | `3000` | |
+| `RATE_LIMIT_PER_MIN` | `120` | API calls per client per minute (protects a deployed key) |
 
 ### Safety choices
 
