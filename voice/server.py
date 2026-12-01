@@ -16,7 +16,7 @@ import io
 import os
 import re
 import subprocess
-import tempfile
+
 import threading
 import time
 
@@ -54,18 +54,37 @@ def _cached(repo: str) -> bool:
     return isinstance(try_to_load_from_cache(repo, "config.json"), str)
 
 
+def _audio_format(raw: bytes) -> str | None:
+    """Recognise real audio from its first bytes. Anything else (a playlist, a text file) is refused,
+    so ffmpeg is never asked to follow links to local files or URLs."""
+    if raw[:4] == b"\x1a\x45\xdf\xa3":
+        return "matroska"  # webm (Chrome, Firefox MediaRecorder)
+    if raw[:4] == b"OggS":
+        return "ogg"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        return "wav"
+    if raw[4:8] == b"ftyp":
+        return "mp4"  # Safari MediaRecorder
+    return None
+
+
 def _to_wav16k(raw: bytes) -> np.ndarray:
-    """Decode any browser audio (webm/opus, ogg, wav) to 16 kHz mono float32 with ffmpeg."""
-    with tempfile.NamedTemporaryFile(suffix=".audio") as f:
-        f.write(raw)
-        f.flush()
+    """Decode browser audio to 16 kHz mono float32. ffmpeg reads only stdin, only the detected format."""
+    fmt = _audio_format(raw)
+    if not fmt:
+        raise HTTPException(415, "Unsupported audio format")
+    try:
         out = subprocess.run(
-            ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", f.name, "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe", "-f", fmt, "-i", "pipe:0", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
+            input=raw,
             capture_output=True,
             timeout=30,
         )
+    except subprocess.TimeoutExpired:
+        raise HTTPException(400, "Could not decode audio")
     if out.returncode != 0:
-        raise HTTPException(400, f"Could not decode audio: {out.stderr.decode()[:200]}")
+        print("[stt] ffmpeg:", out.stderr.decode(errors="replace")[:300])  # log only, never to the client
+        raise HTTPException(400, "Could not decode audio")
     return np.frombuffer(out.stdout, dtype=np.float32)
 
 
