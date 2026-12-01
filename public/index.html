@@ -14,7 +14,7 @@
     />
     <link rel="stylesheet" href="/css/app.css" />
   </head>
-  <body>
+  <body class="gloss" data-side="patient">
     <header class="topbar">
       <a class="brand" href="/" aria-label="Saathi home">
         <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
@@ -42,14 +42,21 @@
           Govt. Hospital, Hosur · OPD
         </span>
         <span class="chip chip-mode" id="modePill">Checking AI…</span>
+        <button class="btn btn-marigold btn-sm" id="tourBtn" type="button">▶ Guided demo</button>
         <button class="btn btn-ghost" id="resetBtn" type="button">Start over</button>
       </div>
     </header>
 
+    <nav class="side-tabs" aria-label="Choose a side">
+      <button type="button" data-side="patient">📱 Patient phone</button>
+      <button type="button" data-side="hospital">🏥 Hospital console</button>
+    </nav>
+
     <main class="stage">
       <!-- ================= PATIENT ================= -->
       <section class="patient-side" aria-label="Patient phone">
-        <p class="side-label"><span class="side-dot side-dot-patient"></span>Patient · WhatsApp-style phone <em>(simulator)</em></p>
+        <p class="side-label"><span class="side-dot side-dot-patient"></span>Patient · WhatsApp-style phone <em>(simulator)</em>
+          <label class="gloss-toggle" title="Show the English meaning under each message, for viewers"><input type="checkbox" id="glossToggle" checked /> English meanings</label></p>
 
         <div class="phone">
           <div class="phone-status"><span id="clock">9:41</span><span class="phone-notch"></span><span class="phone-icons">●●● ◔</span></div>
@@ -136,6 +143,51 @@
     </main>
 
     <div class="toast" id="toast" role="status" hidden></div>
+
+    <!-- First visit: what this is, in 10 seconds -->
+    <div class="overlay" id="intro" hidden>
+      <div class="intro-card" role="dialog" aria-labelledby="introTitle">
+        <p class="eyebrow">Saathi · voice-first OPD companion for Indian government hospitals</p>
+        <h1 id="introTitle">Speak once. Skip the queue.<br /><em>Leave with clarity.</em></h1>
+        <div class="intro-stats">
+          <div><b>98–260 min</b><span>waiting for a 6–13 minute consultation</span></div>
+          <div><b>1.8%</b><span>of outpatients fully understood their prescription (Delhi study)</span></div>
+          <div><b>30–40%</b><span>use QR fast-track registration: it needs reading and an app</span></div>
+        </div>
+        <p class="intro-lede">Saathi lets a patient register, talk to the doctor and get their care plan <b>by voice, in their own language</b>: Tamil, Kannada, Telugu, Hindi or English. You'll see both sides at once: the patient's phone and the hospital's screen.</p>
+        <div class="intro-actions">
+          <button class="btn btn-marigold" id="introTour" type="button">▶ Watch the 90-second demo</button>
+          <button class="btn btn-ghost" id="introSelf" type="button">Try it yourself</button>
+        </div>
+        <p class="intro-note">Working prototype. The demo plays real flows with sample voice lines, so no microphone is needed. To speak yourself, use Google Chrome.</p>
+      </div>
+    </div>
+
+    <!-- Guided demo captions -->
+    <div class="tour-bar" id="tourBar" hidden role="status" aria-live="polite">
+      <div><small id="tourScene">Guided demo</small><p id="tourText"></p></div>
+      <span class="tour-tag">Guided demo · sample lines</span>
+      <button class="btn btn-ghost btn-sm" id="tourStop" type="button">Stop</button>
+    </div>
+
+    <!-- After the demo -->
+    <div class="overlay" id="tourEnd" hidden>
+      <div class="intro-card" role="dialog" aria-labelledby="endTitle">
+        <p class="eyebrow">What you just saw</p>
+        <h1 id="endTitle">Two patients. No counter queue.<br /><em>No language barrier.</em></h1>
+        <div class="intro-stats">
+          <div><b>1st sentence</b><span>a dog bite was routed to Casualty, with a red alert for staff</span></div>
+          <div><b id="endReg">—</b><span>to register by voice in this run (sample lines). Counter queue today: ~45 min on average</span></div>
+          <div><b>0</b><span>medical messages reached the patient without the doctor's approval</span></div>
+        </div>
+        <p class="intro-lede"><b>Next:</b> a real WhatsApp number, Indian speech models (Sarvam / Bhashini) for noisy wards, medicine reminders, and a 4-week pilot in one OPD department at Hosur Government Hospital or St. John's, Bengaluru.</p>
+        <div class="intro-actions">
+          <button class="btn btn-marigold" id="endSelf" type="button">Try it yourself</button>
+          <button class="btn btn-ghost" id="endReplay" type="button">↺ Replay demo</button>
+        </div>
+        <p class="intro-note">Team Doing AI · Billgill Immanuvel, Nithish Singh · <a href="https://github.com/alt-del-code/saathi" target="_blank" rel="noopener">github.com/alt-del-code/saathi</a></p>
+      </div>
+    </div>
     <script type="module" src="/js/app.js"></script>
   </body>
 </html>
