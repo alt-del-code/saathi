@@ -44,8 +44,12 @@ function spot(el) {
   el.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
-function side(which) {
-  document.body.dataset.side = which; // only matters on narrow screens (Patient | Hospital tabs)
+// On a laptop the tour shows everyone side by side. On a phone it switches the "View as"
+// screen to whoever is acting: the patient, the front desk or the doctor.
+const narrow = () => matchMedia("(max-width: 1020px)").matches;
+function side(role) {
+  const want = narrow() ? role : "all";
+  if (window.saathi?.role !== want) window.saathi?.setRole(want);
 }
 
 async function click(sel) {
@@ -69,15 +73,23 @@ async function waitFor(sel, timeout = 20_000) {
 
 function begin() {
   stopped = false;
+  if (!sessionStorage.getItem("saathi-tour-role")) sessionStorage.setItem("saathi-tour-role", window.saathi?.role || "all");
   document.body.classList.add("touring", "gloss");
   $("#glossToggle").checked = true;
   $("#tourBar").hidden = false;
   $("#intro").hidden = true;
 }
 
+function restoreRole() {
+  const r = sessionStorage.getItem("saathi-tour-role");
+  sessionStorage.removeItem("saathi-tour-role");
+  if (r && window.saathi?.role !== r) window.saathi?.setRole(r);
+}
+
 export function stopTour() {
   stopped = true;
   sessionStorage.removeItem(KEY);
+  restoreRole();
   document.body.classList.remove("touring");
   $("#tourBar").hidden = true;
   spot(null);
@@ -95,7 +107,7 @@ async function scenarioA() {
   await click("#sampleBtn");
   spot($(".em-card"));
   await caption("Caught on the first sentence. Intake stops and he's told, in Tamil, to go to Casualty now.");
-  side("hospital");
+  side("desk");
   spot($("#alerts .alert"));
   await caption("The hospital gets a red alert with his own words. A false alarm beats a missed one: this check runs on every sentence.", { minMs: 4500 });
   sessionStorage.setItem(KEY, "B");
@@ -130,8 +142,7 @@ async function scenarioB() {
   const reg = window.saathi.registeredMs;
   await caption(`Done. Her OPD token, room and wait time, as a card and a voice note. No counter queue.${reg ? ` (Registration took ${Math.round(reg / 1000)} s here, with sample lines.)` : ""}`, { minMs: 4000 });
 
-  side("hospital");
-  $('[data-view="desk"]')?.click();
+  side("desk");
   spot($("#detail .summary"));
   await caption("On the hospital side: an English summary for the doctor, with every answer beside her own Kannada words.", { minMs: 4000 });
 
@@ -143,18 +154,18 @@ async function scenarioB() {
       side("patient");
       spot($(".msg.in:last-child"));
       await caption("“5 people before you. Please come and sit near Room 4.”", { minMs: 2500 });
-      side("hospital");
+      side("desk");
     } else if (n === 4) {
       side("patient");
       spot($(".msg.in:last-child"));
       await caption("“Only 2 people before you now.”", { minMs: 2200 });
-      side("hospital");
+      side("desk");
     } else if (n < 7) await sleep(700);
   }
   side("patient");
   await caption("Her turn. She's called in by her token number, in Kannada.", { minMs: 2500 });
 
-  side("hospital");
+  side("doctor");
   await waitFor("#doctorSample");
   spot($("#doctorSample"));
   await caption("In the consultation the doctor speaks English. She hears Kannada.");
@@ -164,7 +175,7 @@ async function scenarioB() {
   await caption("She can replay it slower, or ask for simpler words.", { minMs: 2500 });
   await caption("She answers in Kannada: “No cough, no vomiting. I'm drinking a little less water.”");
   await click("#sampleBtn");
-  side("hospital");
+  side("doctor");
   spot($("#log .log-item.patient:last-child"));
   await caption("The doctor reads it in English, and also sees exactly what she heard (the back-translation).", { minMs: 3500 });
 
@@ -192,6 +203,7 @@ async function scenarioB() {
 
 function finish() {
   sessionStorage.removeItem(KEY);
+  restoreRole();
   document.body.classList.remove("touring");
   $("#tourBar").hidden = true;
   const reg = window.saathi.registeredMs;

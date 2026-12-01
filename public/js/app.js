@@ -24,7 +24,7 @@ const state = {
   selectedId: null,
   warnedVoices: new Set(),
   deskDept: "General Medicine", // which department's line the front desk is looking at
-  view: "desk", // desk | admin
+  role: "all", // who we're viewing as: all | patient | desk | doctor | admin (also ?view= in the URL)
   announced: {}, // queue-position updates already spoken to the live patient: { 5: true, 2: true }
   announceLater: false, // a queue update arrived while Saathi was talking; speak it when free
 };
@@ -910,6 +910,7 @@ const approvePlan = () =>
     // Freeze exactly what the doctor approved; patient Q&A only ever reads this copy.
     patient.approvedPlan = structuredClone(patient.plan);
     patient.approved = true;
+    patient.approvedAt = Date.now();
     patient.status = "done";
     state.step = "plan";
     render();
@@ -1022,6 +1023,85 @@ function renderQueue() {
   });
 }
 
+// ---------------- View as: one screen per person ----------------
+const ROLES = {
+  all: { title: "Hospital console · Front desk & doctor", meta: "Dr. A. Rao · General Medicine · Room 4", desc: "The whole journey: the patient's phone and the hospital, side by side.", queue: "Today's OPD queue" },
+  patient: { desc: "What the patient sees: one tap for language, then only voice notes in their own language." },
+  desk: { title: "Front desk · OPD registration", meta: "Counter 1 · Ground floor", desc: "The registration counter: today's line per department, calling patients in, walk-ins, priority and alerts.", queue: "Today's line" },
+  doctor: { title: "Doctor · Consultation room", meta: "Dr. A. Rao · General Medicine · Room 4", desc: "The consultation room: an English summary, a two-way interpreter, and the care plan the doctor approves.", queue: "My patients · Room 4" },
+  admin: { title: "Admin · Medical superintendent", meta: "Govt. Hospital, Hosur", desc: "Today at a glance: patient volume, waiting times and no-shows by department.", queue: "" },
+};
+const narrow = () => matchMedia("(max-width: 1020px)").matches;
+
+function setRole(role, { keepUrl = false } = {}) {
+  if (!ROLES[role]) role = "all";
+  if (role === "all" && narrow()) role = "patient"; // two screens don't fit side by side on a phone
+  state.role = role;
+  if (role === "doctor") {
+    state.deskDept = "General Medicine"; // Dr. Rao's department
+    if (patient && queue.includes(patient)) state.selectedId = patient.id;
+  }
+  if (!keepUrl) {
+    const u = new URL(location.href);
+    role === "all" ? u.searchParams.delete("view") : u.searchParams.set("view", role);
+    history.replaceState(null, "", u);
+  }
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+/** Where the live patient's journey continues, when it's not on the screen you're looking at. */
+function handoff() {
+  const p = patient && queue.includes(patient) ? patient : null;
+  const r = state.role;
+  if (r === "all" || r === "admin") return null;
+  if (!p) return r === "patient" ? null : { text: "No live patient yet. Register one by voice on the phone.", to: "patient", label: "View as Patient" };
+  const st = p.status;
+  if (r === "patient") {
+    if (st === "emergency") return { text: "The hospital has a red alert for this patient.", to: "desk", label: "View as Front desk" };
+    if (st === "waiting" || st === "vitals") return { text: "Next: the front desk calls her in (Call next), or the doctor taps See now.", to: "desk", label: "View as Front desk" };
+    if (st === "consult" && !p.approved) return { text: "She's with the doctor. The doctor speaks and dictates the plan.", to: "doctor", label: "View as Doctor" };
+    return null;
+  }
+  if (r === "desk") {
+    if (st === "intake") return { text: `${p.name === "New patient" ? "A patient" : p.name} is registering by voice right now.`, to: "patient", label: "View as Patient" };
+    if (st === "consult") return { text: `${p.token} is with the doctor now.`, to: "doctor", label: "View as Doctor" };
+    if (st === "done") return { text: `${p.token} has their care plan.`, to: "patient", label: "See what the patient got" };
+    return null;
+  }
+  if (r === "doctor") {
+    if (st === "intake") return { text: "The patient is still registering by voice.", to: "patient", label: "View as Patient" };
+    if (st === "emergency") return { text: "Sent to Casualty: not a Room 4 patient.", to: "desk", label: "View as Front desk" };
+    if (st === "done") return { text: "Approved. The patient has the voice note and picture card.", to: "patient", label: "See what the patient got" };
+    return null;
+  }
+  return null;
+}
+
+function renderRole() {
+  const r = state.role;
+  const R = ROLES[r] || ROLES.all;
+  document.body.dataset.role = r;
+  document.querySelectorAll(".roles [data-role]").forEach((b) => {
+    const on = b.dataset.role === r;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on);
+  });
+  $("#roleDesc").textContent = R.desc;
+  $("#consoleTitle").textContent = R.title || ROLES.all.title;
+  $("#consoleMeta").textContent = R.meta || ROLES.all.meta;
+  if (R.queue) $("#queueTitle").textContent = R.queue;
+  $("#deskView").hidden = r === "admin";
+  $("#admin").hidden = r !== "admin";
+  const h = handoff();
+  const box = $("#handoff");
+  box.hidden = !h;
+  if (h) {
+    box.innerHTML = `<span>${esc(h.text)}</span><button type="button" class="btn btn-sm btn-primary">${esc(h.label)} →</button>`;
+    $("button", box).addEventListener("click", () => setRole(h.to));
+  }
+}
+
 // ---------------- Admin: today at a glance ----------------
 const mins = (ms) => Math.round(ms / 60_000);
 const fmtDur = (ms) => { const sec = Math.round(ms / 1000); return sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, "0")} s`; };
@@ -1114,17 +1194,42 @@ function liveDetail(p) {
   }).join("");
   const src = { claude: "Understood by Claude", "demo-fallback": "Rules (Claude unavailable)", demo: "Demo rules (no API key)" }[p.source] || "";
 
-  let html = `${head}<div class="d-body">
-    <div><div class="section-title">Summary for doctor ${p.summarySource ? `<span class="src">${p.summarySource === "claude" ? "Written by Claude" : "Built from answers"}</span>` : ""}</div>${summary}</div>
-    ${em && !Object.keys(p.answers).length ? "" : `<details class="intake-fold" ${folded ? "" : "open"}><summary><div class="section-title">Spoken intake · ${Object.keys(p.answers).length}/6 answers <span class="src">${esc(src)}</span></div></summary>
+  const secs = [
+    ["sec-summary", "Summary"],
+    ["sec-intake", "Intake"],
+    p.questions?.length && ["sec-questions", `Questions (${p.questions.length})`],
+    !em && ["consult", "done"].includes(p.status) && ["sec-consult", "Interpreter"],
+    !em && ["consult", "done"].includes(p.status) && ["sec-plan", "Care plan"],
+  ].filter(Boolean);
+  const nav = secs.length > 2 ? `<nav class="d-nav" aria-label="Sections">${secs.map(([id, label]) => `<button type="button" data-sec="${id}">${esc(label)}</button>`).join("")}</nav>` : "";
+  let html = `${head}${nav}<div class="d-body">
+    <div id="sec-summary"><div class="section-title">Summary for doctor ${p.summarySource ? `<span class="src">${p.summarySource === "claude" ? "Written by Claude" : "Built from answers"}</span>` : ""}</div>${summary}</div>
+    ${em && !Object.keys(p.answers).length ? "" : `<details class="intake-fold" id="sec-intake" ${folded ? "" : "open"}><summary><div class="section-title">Spoken intake · ${Object.keys(p.answers).length}/6 answers <span class="src">${esc(src)}</span></div></summary>
       <table class="intake-table"><thead><tr><th>Field</th><th>Answer (English)</th><th>What the patient said</th></tr></thead><tbody>${rows}</tbody></table>
     </details>`}`;
 
+  html += timeline(p);
   if (p.questions?.length)
-    html += `<div class="panel questions"><div class="section-title">Questions for the doctor · not in the approved plan</div>${p.questions.map((q) => `<div class="log-item patient"><span class="who">${esc(q.at)}</span><div><div class="main">${esc(q.english || "(translation unavailable)")}</div><div class="sub">${esc(q.native)}</div></div></div>`).join("")}<p class="hint">Saathi told the patient it will ask you. Reply through the interpreter, or update the plan.</p></div>`;
+    html += `<div class="panel questions" id="sec-questions"><div class="section-title">Questions for the doctor · not in the approved plan</div>${p.questions.map((q) => `<div class="log-item patient"><span class="who">${esc(q.at)}</span><div><div class="main">${esc(q.english || "(translation unavailable)")}</div><div class="sub">${esc(q.native)}</div></div></div>`).join("")}<p class="hint">Saathi told the patient it will ask you. Reply through the interpreter, or update the plan.</p></div>`;
   if (!em && ["consult", "done"].includes(p.status)) html += consultPanel(p) + planPanel(p);
   else if (!em && ["waiting", "vitals"].includes(p.status)) html += `<div class="panel locked"><div class="section-title">Consultation</div><p class="hint">Call the patient in with <b>See now</b> to open the two-way interpreter and the voice care plan.</p></div>`;
   return html + "</div>";
+}
+
+// The visit at a glance, for whoever picks it up: when each step happened.
+function timeline(p) {
+  const t = (ms) => (ms ? new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+  const steps = p.status === "emergency"
+    ? [["Spoke to Saathi", p.startedAt], [`Emergency: ${p.emergency.reason}`, p.startedAt, "danger"], ["Sent to Casualty", p.startedAt, "danger"]]
+    : [
+        ["Spoke to Saathi", p.startedAt],
+        [p.registeredMs ? `Token ${p.token} · ${fmtDur(p.registeredMs)}` : "OPD token", p.arrivedAt],
+        ["Called in", p.calledAt],
+        ["Care plan sent", p.approvedAt],
+      ];
+  return `<div class="timeline" aria-label="Visit timeline">${steps
+    .map(([label, at, tone]) => `<div class="tl-step ${at ? "done" : ""} ${tone || ""}"><i></i><b>${esc(label)}</b><small>${at ? t(at) : "—"}</small></div>`)
+    .join("")}</div>`;
 }
 
 function actions(p) {
@@ -1149,7 +1254,7 @@ function consultPanel(p) {
         )
         .join("")
     : `<p class="log-empty">Speak in English and the patient hears it in ${esc(lang.english)}. The patient answers with the phone mic and you read it here in English.</p>`;
-  return `<div class="panel">
+  return `<div class="panel consult-panel" id="sec-consult">
     <div class="section-title">Interpreter · English ⇄ ${esc(lang.english)}</div>
     <div class="ptt-row">
       <button class="ptt ${state.listening === "doctor" ? "listening" : ""}" id="doctorPtt" type="button"><span class="ptt-ico">${MIC_SVG}</span><span><b>${state.listening === "doctor" ? "Listening… tap to send" : "Doctor: tap and speak"}</b><small id="doctorInterim">English → ${esc(lang.native)}</small></span></button>
@@ -1176,7 +1281,7 @@ function planPanel(p) {
       <p class="hint" style="margin-top:8px">Speech-to-text can mishear medicine names. Check the text above, edit it if needed, and press <b>Structure plan</b> again.</p>
       <div class="row end" style="margin-top:12px">${p.approved ? `<span class="approved">✓ Approved and sent to the patient</span>` : `<span class="hint">Nothing reaches the patient until you approve.</span><button class="btn btn-marigold" id="approveBtn" type="button">Approve &amp; send to patient</button>`}</div>`;
   }
-  return `<div class="panel">
+  return `<div class="panel plan-panel" id="sec-plan">
     <div class="section-title">Care plan · dictate in English</div>
     <textarea class="dictation" id="dictation" ${p.approved ? "readonly" : ""} placeholder="e.g. Viral fever. Paracetamol 500 mg three times a day after food for 3 days. CBC test today. Review in 3 days.">${esc(p.dictation)}</textarea>
     <div class="row" style="margin-top:10px" ${p.approved ? "hidden" : ""}>
@@ -1205,6 +1310,13 @@ function wireDetail(p) {
   $("#approveBtn")?.addEventListener("click", approvePlan);
   const log = $("#log");
   if (log) log.scrollTop = log.scrollHeight;
+  document.querySelectorAll(".d-nav [data-sec]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const el = document.getElementById(b.dataset.sec);
+      if (el?.tagName === "DETAILS") el.open = true;
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }),
+  );
 }
 
 function renderJourney() {
@@ -1224,11 +1336,9 @@ function renderJourney() {
 }
 
 function render() {
-  $("#deskView").hidden = state.view !== "desk";
-  $("#admin").hidden = state.view !== "admin";
-  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
+  renderRole();
   $("#deskDept").value = state.deskDept;
-  if (state.view === "admin") renderAdmin();
+  if (state.role === "admin") renderAdmin();
   renderQueue();
   // Don't rebuild the detail panel while the doctor is typing in it.
   const typing = document.activeElement && document.activeElement.id === "dictation" && state.listening !== "dictation";
@@ -1243,6 +1353,8 @@ window.saathi = {
   get busy() { return state.busy; },
   get registeredMs() { return queue.find((p) => p.live)?.registeredMs || 0; },
   get mode() { return state.mode; },
+  get role() { return state.role; },
+  setRole: (r) => setRole(r, { keepUrl: true }),
 };
 
 // ---------------- Boot ----------------
@@ -1267,17 +1379,11 @@ $("#walkInForm").addEventListener("submit", (e) => {
   e.target.reset();
   e.target.hidden = true;
 });
-document.querySelectorAll("[data-view]").forEach((b) =>
-  b.addEventListener("click", () => {
-    state.view = b.dataset.view;
-    render();
-  }),
-);
+document.querySelectorAll(".roles [data-role]").forEach((b) => b.addEventListener("click", () => setRole(b.dataset.role)));
 $("#staffBtn").addEventListener("click", askForStaff);
 
 // ---------------- Intro, guided demo, sides ----------------
 $("#glossToggle").addEventListener("change", (e) => document.body.classList.toggle("gloss", e.target.checked));
-document.querySelectorAll(".side-tabs [data-side]").forEach((b) => b.addEventListener("click", () => (document.body.dataset.side = b.dataset.side)));
 $("#tourBtn").addEventListener("click", startTour);
 $("#tourStop").addEventListener("click", stopTour);
 $("#introTour").addEventListener("click", startTour);
@@ -1295,7 +1401,7 @@ $("#endReplay").addEventListener("click", () => {
   sessionStorage.setItem("saathi-tour", "A");
   location.reload();
 });
-setInterval(() => state.view === "admin" && renderAdmin(), 30_000);
+setInterval(() => state.role === "admin" && renderAdmin(), 30_000);
 
 $("#resetBtn").addEventListener("click", () => {
   stopSpeaking();
@@ -1311,6 +1417,13 @@ showLanguagePicker();
 setMic("off");
 render();
 const params = new URLSearchParams(location.search);
+setRole(params.get("view") || "all", { keepUrl: true });
+const syncTopbar = () => document.documentElement.style.setProperty("--topbar-h", `${$(".topbar").offsetHeight}px`);
+syncTopbar();
+addEventListener("resize", () => {
+  syncTopbar();
+  if (state.role === "all" && narrow()) setRole("patient", { keepUrl: true });
+});
 if (!resumeTour() && !params.has("skipintro") && !sessionStorage.getItem("saathi-intro")) $("#intro").hidden = false;
 // Warm up the voice list (Chrome loads voices lazily).
 voiceFor("en-IN");

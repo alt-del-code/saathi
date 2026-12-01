@@ -109,6 +109,8 @@ try {
   check("B: token issued", tok.token === "GM-030", tok.token);
   check("B: patient is #7 in line (6 ahead)", tok.pos === "#7", tok.pos);
   check("B: privacy hint on token card (Kannada)", /ಡಿಲೀಟ್/.test(tok.foot || ""), tok.foot);
+  const hoWait = await ev(`$q('.roles [data-role=patient]').click(); await sleep(150); const t = $q('#handoff').hidden ? '' : $q('#handoff').textContent; $q('.roles [data-role=all]').click(); await sleep(100); return t`);
+  check("Hand-off: after the token, Patient view points to the front desk", /front desk/i.test(hoWait), hoWait.trim().slice(0, 90));
   const sug = await ev(`return $$q('#queueList .q-item').find(li=>li.dataset.id==='live')?.querySelector('.prio.hint')?.textContent || ''`);
   await shot("1-token");
   check("B: 62-year-old gets a priority *suggestion*, not auto-applied", /60\+/.test(sug), sug);
@@ -168,10 +170,37 @@ try {
   await ev(`$q('#walkInBtn').click(); $q('#wiName').value='Test Walkin'; return true`); await shot("4-walkin"); await ev(`$q('#walkInBtn').click(); return true`);
   const wi = await ev(`$q('#walkInBtn').click(); $q('#wiName').value='Test Walkin'; $q('#wiAge').value='50'; $q('#walkInForm').requestSubmit(); await sleep(150); return rows().find(r=>r.startsWith('OR-036')) || ''`);
   check("Desk: walk-in added with next token", /OR-036/.test(wi), wi);
-  const ad = await ev(`$q('[data-view=admin]').click(); await sleep(100); return { tiles: $$q('.admin .tile b').map(b=>b.textContent), rows: $$q('.admin-table tbody tr').length, gm: $$q('.admin-table tbody tr')[0].textContent.replace(/\\s+/g,' ').trim() }`);
+  const ad = await ev(`$q('.roles [data-role=admin]').click(); await sleep(100); return { tiles: $$q('.admin .tile b').map(b=>b.textContent), rows: $$q('.admin-table tbody tr').length, gm: $$q('.admin-table tbody tr')[0].textContent.replace(/\\s+/g,' ').trim() }`);
   await shot("3-admin");
   check("Admin: 6 departments with volume + avg wait", ad.rows === 6, `tiles=${ad.tiles.join(" / ")} · GM: ${ad.gm.slice(0, 110)}`);
-  await ev(`$q('[data-view=desk]').click(); return true`);
+  await ev(`$q('.roles [data-role=all]').click(); return true`);
+
+  // ---------- View as: each person sees their own screen, and state carries across ----------
+  const vis = (sel) => `(()=>{const e=$q('${sel}'); return !!e && e.offsetParent !== null})()`;
+  const roleView = await ev(`
+    const out = {};
+    const go = async (r) => { $q('.roles [data-role='+r+']').click(); await sleep(150); };
+    await go('patient'); out.patient = { phone: ${vis(".phone")}, console: ${vis(".console")}, url: location.search };
+    await go('desk');    out.desk = { phone: ${vis(".phone")}, callNext: ${vis("#callNextBtn")}, walkIn: ${vis("#walkInBtn")}, plan: ${vis("#sec-plan")}, title: $q('#consoleTitle').textContent };
+    await go('doctor');  out.doctor = { phone: ${vis(".phone")}, walkIn: ${vis("#walkInBtn")}, plan: ${vis("#sec-plan")}, nav: $$q('.d-nav button').map(b=>b.textContent), title: $q('#consoleTitle').textContent };
+    await go('admin');   out.admin = { table: ${vis(".admin-table")}, queue: ${vis("#queueList")}, sample: ${vis(".sample-tag")} };
+    await go('all');     out.all = { phone: ${vis(".phone")}, console: ${vis(".console")}, url: location.search };
+    return out;`);
+  check("View as Patient: phone only, URL ?view=patient", roleView.patient.phone && !roleView.patient.console && /view=patient/.test(roleView.patient.url));
+  check("View as Front desk: queue tools, no phone, no care-plan tools", !roleView.desk.phone && roleView.desk.callNext && roleView.desk.walkIn && !roleView.desk.plan, roleView.desk.title);
+  check("View as Doctor: care plan + section bar, no walk-in", !roleView.doctor.phone && roleView.doctor.plan && !roleView.doctor.walkIn && roleView.doctor.nav.length >= 4, roleView.doctor.nav.join(" · "));
+  check("View as Admin: dashboard (marked sample data), no queue", roleView.admin.table && !roleView.admin.queue && roleView.admin.sample);
+  check("View as Everyone: both sides, clean URL", roleView.all.phone && roleView.all.console && !/view=/.test(roleView.all.url), roleView.all.url);
+  if (process.argv[2]) {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+    for (const r of ["patient", "desk", "doctor", "admin"]) { await ev(`$q('.roles [data-role=${r}]').click(); await sleep(250); return true`); await shot(`role-${r}`); }
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    for (const r of ["patient", "doctor"]) { await ev(`$q('.roles [data-role=${r}]').click(); await sleep(250); return true`); await shot(`m-role-${r}`); }
+    await send("Emulation.clearDeviceMetricsOverride");
+    await ev(`$q('.roles [data-role=all]').click(); await sleep(150); return true`);
+  }
+  const ho = await ev(`$q('.roles [data-role=doctor]').click(); await sleep(150); const h = $q('#handoff'); const r = { shown: !h.hidden, text: h.textContent }; $q('.roles [data-role=all]').click(); return r`);
+  check("Hand-off cue points to the next person", ho.shown, ho.text.trim().slice(0, 90));
 
   // staff help, then delete-my-data
   await ev(`$q('#staffBtn').click(); await sleep(200); await idle(); return true`);

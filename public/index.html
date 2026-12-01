@@ -14,7 +14,7 @@
     />
     <link rel="stylesheet" href="/css/app.css" />
   </head>
-  <body class="gloss" data-side="patient">
+  <body class="gloss" data-role="all">
     <header class="topbar">
       <a class="brand" href="/" aria-label="Saathi home">
         <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
@@ -47,9 +47,17 @@
       </div>
     </header>
 
-    <nav class="side-tabs" aria-label="Choose a side">
-      <button type="button" data-side="patient">📱 Patient phone</button>
-      <button type="button" data-side="hospital">🏥 Hospital console</button>
+    <nav class="rolebar" aria-label="View as">
+      <span class="rolebar-label">View as</span>
+      <div class="roles" role="tablist">
+        <button type="button" role="tab" data-role="all" title="Patient phone and hospital side by side">👥 <span>Everyone</span></button>
+        <button type="button" role="tab" data-role="patient" title="What the patient sees on their phone">📱 <span>Patient</span></button>
+        <button type="button" role="tab" data-role="desk" title="Registration counter: queue, calling, walk-ins, alerts">🗂 <span>Front desk</span></button>
+        <button type="button" role="tab" data-role="doctor" title="Consultation room: summary, interpreter, care plan">🩺 <span>Doctor</span></button>
+        <button type="button" role="tab" data-role="admin" title="Medical superintendent: today's numbers">📊 <span>Admin</span></button>
+      </div>
+      <p class="role-desc" id="roleDesc"></p>
+      <div class="handoff" id="handoff" hidden></div>
     </nav>
 
     <main class="stage">
@@ -101,9 +109,8 @@
       <!-- ================= HOSPITAL ================= -->
       <section class="console" aria-label="Hospital console">
         <div class="console-head">
-          <p class="side-label"><span class="side-dot side-dot-hospital"></span>Hospital console · Front desk &amp; doctor</p>
-          <span class="console-meta"><span class="chip device-chip" id="deviceChip" hidden></span> <span id="consoleMeta">Dr. A. Rao · General Medicine · Room 4</span>
-            <span class="view-toggle" role="tablist"><button type="button" data-view="desk">Front desk</button><button type="button" data-view="admin">Admin</button></span></span>
+          <p class="side-label"><span class="side-dot side-dot-hospital"></span><span id="consoleTitle">Hospital console · Front desk &amp; doctor</span></p>
+          <span class="console-meta"><span class="chip device-chip" id="deviceChip" hidden></span> <span id="consoleMeta">Dr. A. Rao · General Medicine · Room 4</span></span>
         </div>
 
         <div id="alerts" class="alerts" aria-live="assertive"></div>
@@ -111,7 +118,7 @@
         <div class="console-grid" id="deskView">
           <aside class="queue card">
             <div class="card-head">
-              <h2>Today's OPD queue</h2>
+              <h2 id="queueTitle">Today's OPD queue</h2>
               <span class="count" id="queueCount">0</span>
             </div>
             <div class="desk-bar">

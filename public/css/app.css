@@ -500,9 +500,6 @@ details.intake-fold[open] > summary .section-title::after { content: "Hide ▴";
 .q-badge { font-size: 11px; font-weight: 800; color: var(--danger-ink); }
 .lang-badge.saathi { background: var(--primary-soft); color: var(--primary-ink); }
 
-.view-toggle { display: inline-flex; margin-left: 10px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; vertical-align: middle; }
-.view-toggle button { font: inherit; font-size: 12px; font-weight: 700; padding: 5px 10px; border: 0; background: var(--surface); color: var(--ink-2); cursor: pointer; }
-.view-toggle button.on { background: var(--primary); color: #fff; }
 
 /* ---------- Admin ---------- */
 .admin { padding: 16px; }
@@ -594,19 +591,93 @@ body.touring #tourBtn { opacity: 0.5; }
 .gloss-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: none; letter-spacing: 0; cursor: pointer; }
 .patient-side .side-label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-/* ---------- Phones and tablets: one side at a time ---------- */
-.side-tabs { display: none; }
-@media (max-width: 1020px) {
-  .side-tabs { display: flex; position: sticky; top: 0; z-index: 19; gap: 6px; padding: 8px 12px; background: rgba(246, 242, 234, 0.96); border-bottom: 1px solid var(--line); }
-  .side-tabs button { flex: 1; font: inherit; font-size: 14px; font-weight: 700; padding: 9px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; }
-  body[data-side="patient"] .side-tabs [data-side="patient"], body[data-side="hospital"] .side-tabs [data-side="hospital"] { background: var(--primary); border-color: var(--primary); color: #fff; }
-  body[data-side="patient"] .console, body[data-side="hospital"] .patient-side { display: none; }
-  .topbar { position: static; }
-  .top-actions #tourBtn { padding: 7px 10px; }
-  .admin-tiles { grid-template-columns: repeat(2, 1fr); }
-  .admin { overflow-x: auto; }
-}
 @media (max-width: 560px) {
   .top-actions #tourBtn { display: inline-flex; }
 }
 .d-actions .btn { white-space: nowrap; }
+
+/* ---------- View as: one screen per person ---------- */
+.rolebar {
+  position: sticky; top: var(--topbar-h, 66px); z-index: 18;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px 28px; background: rgba(246, 242, 234, 0.95); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+}
+.rolebar-label { font-size: 11.5px; font-weight: 750; letter-spacing: 0.6px; text-transform: uppercase; color: var(--muted); }
+.roles { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.roles button { font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.roles button:hover { background: var(--surface-2); }
+.roles button.on { background: var(--primary); color: #fff; box-shadow: 0 2px 8px rgba(14, 107, 92, 0.25); }
+.role-desc { font-size: 13px; color: var(--muted); flex: 1; min-width: 200px; }
+.handoff { display: inline-flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 12px; background: var(--marigold-soft); border: 1px solid #f4d6a6; color: var(--marigold-ink); font-size: 13px; font-weight: 650; }
+.handoff[hidden] { display: none; }
+.handoff .btn { white-space: nowrap; }
+
+/* which parts each person sees (CSS, so it survives every re-render) */
+body[data-role="patient"] .console { display: none; }
+body[data-role="patient"] .stage { grid-template-columns: 1fr; justify-items: center; }
+body[data-role="patient"] .patient-side { width: min(440px, 100%); }
+body:is([data-role="desk"], [data-role="doctor"], [data-role="admin"]) .patient-side { display: none; }
+body:is([data-role="desk"], [data-role="doctor"], [data-role="admin"]) .stage { grid-template-columns: 1fr; }
+body[data-role="desk"] .console-grid { grid-template-columns: minmax(340px, 420px) 1fr; }
+body[data-role="doctor"] .console-grid { grid-template-columns: 300px 1fr; }
+/* the front desk registers and calls; it doesn't run consultations */
+body[data-role="desk"] :is(.consult-panel, .plan-panel, .panel.questions, .d-nav, .panel.locked) { display: none; }
+/* the doctor works one department and doesn't manage the line */
+body[data-role="doctor"] :is(#deskDept, #walkInBtn, #walkInForm, .q-acts, .prio.hint) { display: none !important; }
+body[data-role="doctor"] .desk-bar .btn { flex: 1 0 100%; }
+/* admin: today's numbers, full width (alerts above stay visible) */
+body[data-role="admin"] .admin { margin-top: 0; }
+
+/* doctor's section bar */
+.d-nav { display: flex; gap: 4px; flex-wrap: wrap; padding: 0 22px 12px; border-bottom: 1px solid var(--line); }
+.d-nav button { font: inherit; font-size: 12.5px; font-weight: 700; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); cursor: pointer; }
+.d-nav button:hover { background: var(--primary-tint); border-color: #cfe5db; color: var(--primary-ink); }
+#sec-summary, #sec-intake, #sec-questions, #sec-consult, #sec-plan { scroll-margin-top: calc(var(--topbar-h, 66px) + 64px); }
+
+@media (max-width: 1500px) {
+  .role-desc { display: none; }
+}
+@media (max-width: 1020px) {
+  .rolebar { top: 0; padding: 8px 12px; gap: 8px; }
+  .rolebar-label { display: none; }
+  .roles { width: 100%; overflow-x: auto; }
+  .roles button { flex: 1; padding: 8px 6px; }
+  .roles [data-role="all"] { display: none; }
+  .handoff { width: 100%; justify-content: space-between; }
+  body[data-role="desk"] .console-grid, body[data-role="doctor"] .console-grid { grid-template-columns: 1fr; }
+  .admin-tiles { grid-template-columns: repeat(2, 1fr); }
+  .admin { overflow-x: auto; }
+}
+@media (max-width: 560px) {
+  .roles button span { display: none; }
+  .roles button { font-size: 18px; }
+  body[data-role] .roles button.on span { display: inline; font-size: 13px; }
+}
+.d-nav { padding: 10px 20px; }
+@media (max-width: 1020px) {
+  .topbar { position: static; }
+  .top-actions #tourBtn { padding: 7px 10px; }
+}
+
+/* visit timeline */
+.timeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.tl-step { position: relative; padding: 18px 8px 0 0; }
+.tl-step i { position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 2px solid var(--line-2); }
+.tl-step::before { content: ""; position: absolute; top: 5px; left: 14px; right: 2px; height: 2px; background: var(--line); }
+.tl-step:last-child::before { display: none; }
+.tl-step.done i { background: var(--primary); border-color: var(--primary); }
+.tl-step.done::before { background: #b9dccd; }
+.tl-step.danger i { background: var(--danger); border-color: var(--danger); }
+.tl-step b { display: block; font-size: 12.5px; font-weight: 700; color: var(--ink-2); line-height: 1.3; }
+.tl-step:not(.done) b { color: var(--muted); font-weight: 600; }
+.tl-step small { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* small phones: keep the top bar on one line */
+#tourBtn { white-space: nowrap; }
+.console-head { flex-wrap: wrap; }
+@media (max-width: 560px) {
+  #deviceChip { display: none !important; }
+  .chip-mode { max-width: 120px; }
+  .brand-text small { display: none; }
+  .console-meta { font-size: 11.5px; }
+}

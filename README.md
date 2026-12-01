@@ -18,6 +18,18 @@ Open **http://localhost:3000** in **Google Chrome**.
 
 First-time visitors get a short intro and a **▶ Guided demo**: both stories (Tamil dog bite → Casualty; Kannada fever patient → token → interpreter → approved voice care plan) play through the real app with sample voice lines and English captions. No microphone needed, works on phones too (Patient | Hospital tabs). Add `?skipintro` to the URL to go straight to the app (for recordings and tests).
 
+**View as** (bar under the header) gives each person their own screen, and a link to it:
+
+| View | URL | What it shows |
+|---|---|---|
+| 👥 Everyone | `/` | Patient phone and hospital side by side (the demo view) |
+| 📱 Patient | `/?view=patient` | Only the phone: what the patient sees and hears |
+| 🗂 Front desk | `/?view=desk` | The line per department: Call next, walk-ins, priority, no-shows, alerts |
+| 🩺 Doctor | `/?view=doctor` | Room 4: summary, intake, questions, interpreter, care plan (section bar to jump between them) |
+| 📊 Admin | `/?view=admin` | Volume, waits and no-shows by department (sample hospital data) |
+
+When the next step belongs to someone else, a hint shows where the journey continues ("Next: the front desk calls her in → View as Front desk"). On phones the views become tabs.
+
 - It starts with **no API key** in *Offline mode*: built-in rules for Tamil, Kannada, Telugu, Hindi and English. The full flow works.
 - In demo mode, anything the doctor says that isn't in the built-in phrase list is translated **on the computer** by Chrome's built-in translator (Translator API). The language model downloads once when the patient taps their language; the console shows *On-device translation · ready*. Nothing the doctor says reaches the patient in English without a warning on the console.
 - For free-form understanding and translation, add an Anthropic key and restart:
