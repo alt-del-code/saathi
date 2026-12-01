@@ -569,9 +569,25 @@ const PHRASES = [
 
 // Things patients report that aren't symptoms but matter to the doctor (dehydration, not eating).
 // Both a "what" word and a "how" word must be present: "ನೀರು" + "ಕಮ್ಮಿ" = drinking less water.
+// Latin-script words must match whole words ("eat" must not match "great"); the "how" word must sit
+// within a few words of the "what" word, so "no breathing problem, I eat well" isn't "eating less".
+function wordAt(text, w) {
+  if (!LATIN.test(w)) return text.indexOf(w);
+  const m = new RegExp(`\\b${escapeRe(w.trim())}\\b`).exec(text);
+  return m ? m.index : -1;
+}
+function reportIn(text, r) {
+  for (const w of r.what) {
+    const at = wordAt(text, w);
+    if (at < 0) continue;
+    const win = text.slice(Math.max(0, at - 24), at + w.length + 24);
+    if (r.how.some((h) => wordAt(win, h) >= 0)) return true;
+  }
+  return false;
+}
 const PATIENT_REPORTS = [
   { en: "drinking less water", what: ["water", "தண்ணீர்", "தண்ணி", "ನೀರು", "నీళ్ళు", "నీరు", "पानी"], how: ["less", "little", "கம்மி", "குறைவா", "குறைவாக", "ಕಮ್ಮಿ", "ಕಡಿಮೆ", "తక్కువ", "कम"] },
-  { en: "eating less", what: ["eat", "food", "appetite", "சாப்பிட", "சாப்பாடு", "ಊಟ", "ತಿನ್ನ", "తిన", "భోజనం", "खाना", "भूख"], how: ["less", "not", "no ", "கம்மி", "குறைவா", "இல்லை", "ಕಮ್ಮಿ", "ಕಡಿಮೆ", "ಆಗ್ತಿಲ್ಲ", "తక్కువ", "లేదు", "कम", "नहीं"] },
+  { en: "eating less", what: ["eat", "eating", "food", "appetite", "சாப்பிட", "சாப்பாடு", "ಊಟ", "ತಿನ್ನ", "తిన", "భోజనం", "खाना", "भूख"], how: ["less", "not", "no", "கம்மி", "குறைவா", "இல்லை", "ಕಮ್ಮಿ", "ಕಡಿಮೆ", "ಆಗ್ತಿಲ್ಲ", "తక్కువ", "లేదు", "कम", "नहीं"] },
 ];
 
 export function phrasebookTranslate(text, from, to) {
@@ -605,7 +621,7 @@ export function phrasebookTranslate(text, from, to) {
     const neg = Boolean(hasAny(after, NEG.filter((n) => !LATIN.test(n)))) || /\b(no|not|without)\s*$/.test(before);
     return neg ? `no ${s.en}` : s.en;
   });
-  const reports = PATIENT_REPORTS.filter((r) => hasAny(lower, r.what) && hasAny(lower, r.how)).map((r) => r.en);
+  const reports = PATIENT_REPORTS.filter((r) => reportIn(lower, r)).map((r) => r.en);
   const dur = extractDuration(text);
   const em = detectEmergency(text);
   const bits = [em.flag ? `EMERGENCY: ${em.reason_en.toLowerCase()}` : "", ...found, ...reports, dur].filter(Boolean);

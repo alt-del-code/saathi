@@ -341,7 +341,7 @@ async function handleUtterance(text) {
     toast(`Something went wrong: ${err.message}`);
   } finally {
     state.busy = false;
-    if (!["declined", "emergency"].includes(state.step)) setMic(state.step === "waiting" ? "idle" : "invite");
+    if (!["declined", "emergency", "deleted"].includes(state.step)) setMic(state.step === "waiting" ? "idle" : "invite");
     render();
     if (state.announceLater) setTimeout(announceQueue, 300);
   }
@@ -362,7 +362,8 @@ async function deleteMyData() {
   // Remove every trace kept on this page: queue row, answers, transcripts, plan, alerts, chat.
   const i = queue.indexOf(patient);
   if (i >= 0) queue.splice(i, 1);
-  document.querySelectorAll(`#alerts [data-pid="live"]`).forEach((el) => el.remove());
+  // An active emergency alert stays: staff still have to reach this person. Everything else goes.
+  document.querySelectorAll(`#alerts [data-pid="live"]:not(.acked)`).forEach((el) => (el.classList.contains("staff") || state.step !== "emergency" ? el.remove() : el.removeAttribute("data-pid")));
   patient = null;
   Object.assign(state, { step: "deleted", pending: null, selectedId: null, retries: {}, announced: {} });
   chat.innerHTML = "";
@@ -966,7 +967,7 @@ function visibleQueue() {
   const line = inLine(state.deskDept);
   return queue
     .filter((p) => p.dept === state.deskDept || p.status === "intake" || p.status === "emergency" || (p.live && !p.dept))
-    .sort((a, b) => RANK[a.status] - RANK[b.status] || (a.status === "waiting" ? line.indexOf(a) - line.indexOf(b) : a.order - b.order));
+    .sort((a, b) => (b.live ? 1 : 0) - (a.live ? 1 : 0) || RANK[a.status] - RANK[b.status] || (a.status === "waiting" ? line.indexOf(a) - line.indexOf(b) : a.order - b.order));
 }
 
 function renderQueue() {
@@ -980,7 +981,7 @@ function renderQueue() {
       const pos = p.status === "waiting" ? line.indexOf(p) + 1 : 0;
       const sug = p.status === "waiting" ? prioSuggestion(p) : null;
       const q = p.questions?.length ? `<span class="q-badge" title="Questions for the doctor">❓${p.questions.length}</span>` : "";
-      return `<li class="q-item ${p.id === state.selectedId ? "selected" : ""} ${p.status === "emergency" ? "emergency" : ""} ${p.status === "intake" ? "live" : ""} ${["done", "noshow", "declined"].includes(p.status) ? "past" : ""} ${p.isNew ? "new" : ""}" data-id="${p.id}">
+      return `<li class="q-item ${p.id === state.selectedId ? "selected" : ""} ${p.status === "emergency" ? "emergency" : ""} ${p.status === "intake" ? "live" : ""} ${!p.live && ["done", "noshow", "declined"].includes(p.status) ? "past" : ""} ${p.isNew ? "new" : ""}" data-id="${p.id}">
         <span class="q-token">${esc(p.token)}${pos ? `<small>#${pos}</small>` : ""}</span>
         <span>
           <span class="q-name">${esc(p.name)}${p.age ? `, ${esc(p.age)}` : ""} <span class="lang-badge">${esc(p.lang.toUpperCase())}</span>${p.live ? ' <span class="lang-badge saathi">Saathi</span>' : ""}${p.walkin ? ' <span class="lang-badge">Walk-in</span>' : ""}${q}</span>

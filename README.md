@@ -33,6 +33,7 @@ Without Docker (Node 20+):
 npm install
 npm start          # http://localhost:3000
 npm test           # checks on the demo-video lines, no key needed
+npm run e2e        # with the app running: both demo scenarios + front desk in headless Chrome (27 checks)
 ```
 
 ### Browser and voice notes

@@ -95,3 +95,22 @@ test("doctor's words reach the patient in their language (no API key)", () => {
   assert.deepEqual(r.untranslated, []);
   assert.match(r.voice_script_native, /ಒತ್ತಡ ಸ್ವಲ್ಪ ಹೆಚ್ಚಾಗಿದೆ\./);
 });
+
+test("patient reports reach the doctor, without false 'eating less' hits", () => {
+  const k9 = R.phrasebookTranslate("ಕೆಮ್ಮು ಇಲ್ಲ, ವಾಂತಿ ಇಲ್ಲ. ನೀರು ಸ್ವಲ್ಪ ಕಮ್ಮಿ ಕುಡೀತಿದೀನಿ.", "kn", "en").text;
+  assert.match(k9, /drinking less water/);
+  assert.match(k9, /no cough/);
+  assert.match(R.phrasebookTranslate("I am not eating much", "kn", "en").text, /eating less/);
+  for (const line of ["I am not feeling great", "no breathing problem", "I sweat a lot, no fever"]) {
+    assert.doesNotMatch(R.phrasebookTranslate(line, "kn", "en").text, /eating less/, line);
+  }
+});
+
+test("doctor's warning signs are kept apart from advice and never invented", () => {
+  const p = R.parseDictation("Viral fever. Paracetamol 500 mg three times a day after food for 3 days. If the fever goes above 102 come immediately. Drink plenty of water.");
+  assert.deepEqual(p.warnings_en, ["If the fever goes above 102 come immediately"]);
+  assert.ok(!p.advice_en.some((a) => /102/.test(a)));
+  const none = R.renderPlan(R.parseDictation("Paracetamol 500 mg twice a day for 3 days."), "kn");
+  assert.deepEqual(none.warnings_native, []);
+  assert.ok(none.warning_native.length > 0, "the fixed safety line is always there");
+});

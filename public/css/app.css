@@ -529,3 +529,4 @@ details.intake-fold[open] > summary .section-title::after { content: "Hide ▴";
 .panel.questions { border-color: #efb8ae; }
 .alert.staff .siren { background: #fff; animation: none; font-size: 22px; }
 .alert.staff h3 { color: #2d5b8a; }
+.walkin-form[hidden], .admin[hidden], .console-grid[hidden] { display: none; }

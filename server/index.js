@@ -88,13 +88,20 @@ async function serveStatic(req, res, pathname) {
 // The API has no login (it's a demo), so with a key set it could be used as a free Claude proxy.
 // A per-client budget keeps one visitor from running up the bill. A full visit uses ~30 calls.
 const RATE_LIMIT = Number(process.env.RATE_LIMIT_PER_MIN) || 120;
-const hits = new Map(); // ip -> { start, n }
+const GLOBAL_LIMIT = Number(process.env.RATE_LIMIT_GLOBAL_PER_MIN) || RATE_LIMIT * 10; // all clients together
+const hits = new Map(); // client -> { start, n }
+const allClients = { start: Date.now(), n: 0 };
 function rateLimited(req) {
-  const ip = req.socket.remoteAddress || "?";
   const t = Date.now();
+  // A cap across all clients, so many addresses can't add up to an unbounded Claude bill.
+  if (t - allClients.start > 60_000) Object.assign(allClients, { start: t, n: 0 });
+  if (++allClients.n > GLOBAL_LIMIT) return true;
+  let ip = req.socket.remoteAddress || "?";
+  if (ip.includes(":") && !ip.startsWith("::ffff:")) ip = ip.split(":").slice(0, 4).join(":"); // IPv6: one /64 = one client
   const h = hits.get(ip);
   if (!h || t - h.start > 60_000) {
-    if (hits.size > 5000) hits.clear();
+    // Drop only expired windows, never live ones, so flooding the table can't reset anyone's count.
+    if (hits.size > 5000) for (const [k, v] of hits) if (t - v.start > 60_000) hits.delete(k);
     hits.set(ip, { start: t, n: 1 });
     return false;
   }
