@@ -61,7 +61,7 @@ const H = `
   window.$$q = (s) => [...document.querySelectorAll(s)];
   window.sleep = (ms) => new Promise(r => setTimeout(r, ms));
   window.idle = async () => { for (let i=0;i<120;i++){ await sleep(150); const m=$q('#micBtn'); if(!m.classList.contains('busy')) { await sleep(150); if(!$q('#micBtn').classList.contains('busy')) return true; } } return false; };
-  window.lastBubbles = (n=3) => $$q('#chat .msg.in .transcript').slice(-n).map(e=>e.textContent);
+  window.lastBubbles = (n=3) => $$q('#chat .msg.in .transcript:not(.gloss)').slice(-n).map(e=>e.textContent);
   window.rows = () => $$q('#queueList .q-item').map(li => li.querySelector('.q-token').textContent.trim() + ' ' + li.querySelector('.status').textContent);
   window.sample = async () => { $q('#sampleBtn').click(); await sleep(100); return idle(); };
   window.typeLine = async (t) => { $q('#typeBtn').click(); $q('#typeInput').value = t; $q('#typeForm').requestSubmit(); await sleep(100); return idle(); };
@@ -71,7 +71,7 @@ const results = [];
 const check = (name, ok, detail = "") => results.push(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`);
 
 async function load() {
-  await send("Page.navigate", { url: "http://localhost:3000/" });
+  await send("Page.navigate", { url: "http://localhost:3000/?skipintro" });
   for (let i = 0; i < 60; i++) {
     await sleep(250);
     try { if (await ev(`return !!document.querySelector('.lang-tile')`)) break; } catch {}
@@ -181,6 +181,34 @@ try {
   const del = await ev(`return { live: queue_has_live = $$q('#queueList .q-item').some(li=>li.dataset.id==='live'), chat: $q('#chat').textContent, alerts: $$q('#alerts [data-pid=live]').length, mic: $q('#micBtn').disabled }`);
   check("Delete: patient removed from queue + alerts", !del.live && del.alerts === 0);
   check("Delete: chat cleared, confirmation in Kannada, mic off", /ಅಳಿಸಲಾಗಿದೆ/.test(del.chat) && del.chat.length < 200 && del.mic, del.chat.slice(0, 80));
+
+  // ---------- Investor view: intro + guided demo end to end ----------
+  await ev(`sessionStorage.clear(); return true`);
+  await send("Page.navigate", { url: "http://localhost:3000/?fasttour" });
+  for (let i = 0; i < 60; i++) { await sleep(250); try { if (await ev(`return !!document.querySelector('.lang-tile')`)) break; } catch {} }
+  await ev(H + "return true");
+  const intro = await ev(`return !$q('#intro').hidden`);
+  check("Intro: shown on a first visit", intro);
+  await shot("5-intro");
+  await ev(`$q('#introTour').click(); return true`);
+  // Scenario A runs, the page reloads, Scenario B runs; poll for the end card
+  let end = false, sawAlert = false, tourErr = "";
+  for (let i = 0; i < 400 && !end; i++) {
+    await sleep(500);
+    try {
+      const st = await ev(`return { end: !document.querySelector('#tourEnd').hidden, alert: !!document.querySelector('#alerts .alert:not(.staff)'), text: document.querySelector('#tourText')?.textContent || '' }`);
+      end = st.end; sawAlert ||= st.alert;
+      if (/The demo stopped/.test(st.text)) { tourErr = st.text; break; }
+      if (i === 30) await shot("6-tour");
+    } catch {}
+  }
+  check("Tour: Scenario A showed the Casualty alert", sawAlert);
+  check("Tour: ran both stories to the end card", end, tourErr);
+  const fin = await ev(`return { card: !!document.querySelector('.med-card'), reg: document.querySelector('#endReg').textContent, touring: document.body.classList.contains('touring') }`);
+  check("Tour: approved medicine card reached the patient", fin.card);
+  check("Tour: end card shows measured registration time", /seconds/.test(fin.reg), fin.reg);
+  check("Tour: page interactive again after the tour", !fin.touring);
+  await shot("7-end");
 } catch (e) {
   results.push(`ERROR ${e.message}`);
 } finally {

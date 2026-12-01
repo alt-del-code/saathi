@@ -3,6 +3,7 @@
 import { LANGS, S, SAMPLES, DOCTOR_SAMPLES, DELETE_WORDS, fill } from "./i18n.js";
 import { listen, stopListening, canListen, isBrave, speak, stopSpeaking, voiceFor } from "./speech.js";
 import { DEPARTMENTS, DOCTORS, seedQueue, seedCounters } from "./seed.js";
+import { startTour, stopTour, resumeTour } from "./tour.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -69,8 +70,8 @@ async function loadStatus() {
     const s = await fetch("/api/status").then((r) => r.json());
     state.mode = s.mode;
     pill.className = `chip chip-mode ${s.mode}`;
-    pill.textContent = s.mode === "claude" ? "Claude AI · live" : "Demo mode · API key not set";
-    pill.title = s.mode === "claude" ? `Understanding and translation by ${s.model}` : "No ANTHROPIC_API_KEY: Saathi uses built-in rules for 5 languages. Add a key in .env for free-form understanding and translation.";
+    pill.textContent = s.mode === "claude" ? "Claude AI · live" : "Offline mode · built-in rules";
+    pill.title = s.mode === "claude" ? `Understanding and translation by ${s.model}` : "No AI key on this server: Saathi understands the 5 languages with built-in rules (sample lines and common phrases). With an Anthropic key it understands free-form speech.";
   } catch {
     pill.textContent = "Server offline";
   }
@@ -114,13 +115,14 @@ function addNode(html, dir = "in") {
 }
 
 /** Saathi speaks: a voice-note bubble with the words under it. Resolves after speaking. */
-async function say(text, { label = "", speakIt = true, lang = state.lang || "en", english = "" } = {}) {
+async function say(text, { label = "", speakIt = true, lang = state.lang || "en", english = "", gloss = "" } = {}) {
   const secs = Math.max(2, Math.round(text.length / 14));
   const el = addNode(
     `<div class="bubble">
       ${label ? `<div class="label">${esc(label)}</div>` : ""}
       <div class="voice"><button class="play" type="button" aria-label="Play">${PLAY}</button><div class="wave">${wave(26, text.length % 7 + 1)}</div><span class="dur">0:${String(secs).padStart(2, "0")}</span></div>
       <div class="transcript">${esc(text)}</div>
+      ${gloss && lang !== "en" ? `<div class="transcript gloss" title="English meaning, for viewers. Not shown to patients in the pilot.">${esc(gloss)}</div>` : ""}
       ${english ? `<div class="re-say"><button type="button" data-re="slow">🐢 ${esc(S[lang].ui.slower)}</button><button type="button" data-re="simple" ${state.mode === "claude" ? "" : 'disabled title="Needs Claude (add an API key): the built-in phrases are already as simple as they get."'}>💬 ${esc(S[lang].ui.simpler)}</button></div>` : ""}
       <div class="meta">${now()}</div>
     </div>`,
@@ -148,7 +150,7 @@ async function say(text, { label = "", speakIt = true, lang = state.lang || "en"
     v.classList.add("playing");
     const r = await speak(text, langInfo(lang).speech);
     v.classList.remove("playing");
-    if (r.reason === "no-voice" && !state.warnedVoices.has(lang)) {
+    if (r.reason === "no-voice" && !state.warnedVoices.has(lang) && !document.body.classList.contains("touring")) {
       state.warnedVoices.add(lang);
       toast(`No ${langInfo(lang).english} voice is installed on this computer, so Saathi's reply is shown as text. On a Mac: System Settings › Accessibility › Spoken Content › System voice › Manage voices.`, 7000);
     }
@@ -301,6 +303,7 @@ async function chooseLanguage(code) {
     dictation: "",
     plan: null,
   };
+  patient.startedAt = Date.now();
   queue.unshift(patient);
   state.selectedId = "live";
   if (state.mode !== "claude") prepareDeviceTranslation(code);
@@ -309,9 +312,15 @@ async function chooseLanguage(code) {
   await ask("consent");
 }
 
+/** Say one of the fixed phrases in the patient's language, with its English meaning for viewers. */
+function sayKey(key, vars = {}, opts = {}) {
+  const lang = opts.lang || state.lang;
+  return say(fill(S[lang][key], vars), { ...opts, lang, gloss: fill(S.en[key], vars) });
+}
+
 async function ask(key, vars) {
   setMic("busy");
-  await say(fill(L()[key], vars));
+  await sayKey(key, vars);
   setMic(["declined", "emergency"].includes(state.step) ? "off" : "invite");
 }
 
@@ -332,10 +341,10 @@ async function handleUtterance(text) {
   setMic("busy");
   try {
     if (intaking) await intakeTurn(text);
-    else if (state.step === "waiting" || state.step === "done") await say(L().waiting);
+    else if (state.step === "waiting" || state.step === "done") await sayKey("waiting");
     else if (state.step === "consult") await patientToDoctor(text);
     else if (state.step === "plan") await askAboutPlan(text);
-    else if (state.step === "emergency") await say(L().emergency);
+    else if (state.step === "emergency") await sayKey("emergency");
   } catch (err) {
     console.error(err);
     toast(`Something went wrong: ${err.message}`);
@@ -371,7 +380,7 @@ async function deleteMyData() {
   render();
   toast(`Patient ${token && token !== "…" ? token + " " : ""}asked to delete their data. Their record was erased from this console.`, 6000);
   setMic("off");
-  await say(S[lang].deleted, { lang });
+  await sayKey("deleted", {}, { lang });
   setMic("off");
 }
 
@@ -388,7 +397,7 @@ async function askForStaff() {
     e.target.textContent = "Helping";
     e.target.disabled = true;
   });
-  await say(L().staff);
+  await sayKey("staff");
 }
 
 function bumpRetry(field) {
@@ -453,7 +462,7 @@ async function intakeTurn(text) {
   if (!res.understood || res.confidence === "low") {
     if (bumpRetry(field) < 2) return ask("retry");
     commit(field, { ...res, confidence: "low", value: res.value || text, english: res.english || `(unclear) ${text}` }, text);
-    await say(L().staffCheck);
+    await sayKey("staffCheck");
     return nextQuestion();
   }
 
@@ -470,7 +479,8 @@ async function readBack(field, res, text) {
   const v = field === "phone" ? spacedPhone(res.value) : field === "since" ? `${patient.transcripts.problem || ""}, ${text}` : text;
   const line = res.readback_native || fill(field === "phone" ? L().readbackPhone : L().readbackSaid, { v });
   setMic("busy");
-  await say(line);
+  const enV = field === "phone" ? spacedPhone(res.value) : field === "since" ? `${patient.english.problem || ""}, ${res.english}` : res.english;
+  await say(line, { gloss: fill(field === "phone" ? S.en.readbackPhone : S.en.readbackSaid, { v: enV }) });
 }
 
 const spacedPhone = (p) => (String(p).length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : String(p).split("").join(" "));
@@ -523,12 +533,13 @@ async function finishIntake() {
   patient.token = `${prefix}-${String(counters[prefix] - 1).padStart(3, "0")}`;
   patient.isNew = true;
   patient.arrivedAt = Date.now();
+  patient.registeredMs = patient.arrivedAt - patient.startedAt; // language tap → OPD token
   patient.order = nextOrder++;
   state.deskDept = patient.dept; // the desk follows the new patient's department
   state.step = "waiting";
   render();
   addTokenCard(patient);
-  await say(fill(L().token, { token: patient.token, dept: patient.dept, room: patient.room, wait: patient.wait }));
+  await sayKey("token", { token: patient.token, dept: patient.dept, room: patient.room, wait: patient.wait });
 }
 
 function qrSvg(seedText) {
@@ -576,7 +587,7 @@ async function triggerEmergency(reason, text) {
     </div>`,
   );
   setMic("off");
-  await say(L().emergency);
+  await sayKey("emergency");
   setMic("off");
 }
 
@@ -647,7 +658,7 @@ function announceQueue() {
   doctorTurn(async () => {
     state.announced[5] = true;
     if (key === "ahead2") state.announced[2] = true;
-    await say(fill(L()[key], { n, room: p.room }));
+    await sayKey(key, { n, room: p.room });
   });
 }
 
@@ -702,15 +713,15 @@ const seeNow = () =>
     patient.calledAt = Date.now();
     state.step = "consult";
     render();
-    await say(fill(L().calling, { token: patient.token, room: patient.room }));
-    await say(L().consult);
+    await sayKey("calling", { token: patient.token, room: patient.room });
+    await sayKey("consult");
   });
 
 const sendForVitals = () =>
   doctorTurn(async () => {
     patient.status = "vitals";
     render();
-    await say(fill(L().vitals, { room: patient.room }));
+    await sayKey("vitals", { room: patient.room });
   });
 
 function vitalsDone() {
@@ -752,7 +763,7 @@ async function doctorSpeaksNow(text) {
   entry.sub = out;
   entry.back = back;
   render();
-  await say(out, { label: L().doctorSays, english: text });
+  await say(out, { label: L().doctorSays, english: text, gloss: text });
 }
 
 async function patientToDoctor(text) {
@@ -927,11 +938,16 @@ const approvePlan = () =>
     patient.status = "done";
     state.step = "plan";
     render();
-    await say(L().planReady);
+    await sayKey("planReady");
     addMedCard(patient.approvedPlan);
-    await say(patient.approvedPlan.voice_script_native);
-    await say(L().askHint);
+    await say(patient.approvedPlan.voice_script_native, { gloss: planInEnglish(patient.approvedPlan) });
+    await sayKey("askHint");
   });
+
+function planInEnglish(plan) {
+  const meds = plan.medicines.map((m) => `${m.name}: ${[m.morning && "morning", m.afternoon && "afternoon", m.night && "night"].filter(Boolean).join(", ")}${m.food !== "any" ? `, ${m.food} food` : ""}${m.days ? `, ${m.days} days` : ""}.`);
+  return [plan.diagnosis_en && `${plan.diagnosis_en}.`, ...meds, plan.tests?.length && `Tests: ${plan.tests.join(", ")}.`, plan.follow_up_days && `Come back in ${plan.follow_up_days} days.`, ...(plan.warnings_en || []), "Warning signs: trouble breathing, high fever or fainting, come at once."].filter(Boolean).join(" ");
+}
 
 const ICON = {
   m: '<svg viewBox="0 0 32 32"><circle cx="16" cy="18" r="6" fill="#f2a23c"/><path d="M16 5v4M6.5 9.5l2.8 2.8M25.5 9.5l-2.8 2.8M3 18h4M25 18h4" stroke="#f2a23c" stroke-width="2" stroke-linecap="round"/><path d="M4 26h24" stroke="#c98a2f" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -980,7 +996,7 @@ async function askAboutPlan(text) {
     patient.emergency = { reason: res.emergency_reason_en || "Reported after consultation", text, at: now() };
     addAlert(patient);
   }
-  await say(res.answer_native);
+  await say(res.answer_native, { gloss: res.grounded ? `From the approved plan: ${planInEnglish({ ...patient.approvedPlan, tests: [], follow_up_days: 0, warnings_en: [], diagnosis_en: "" }).replace(/ Warning signs.*$/, "")}` : "I will ask the doctor and tell you." });
 }
 
 // ---------------- Console rendering ----------------
@@ -1033,6 +1049,7 @@ function renderQueue() {
 
 // ---------------- Admin: today at a glance ----------------
 const mins = (ms) => Math.round(ms / 60_000);
+const fmtDur = (ms) => { const sec = Math.round(ms / 1000); return sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, "0")} s`; };
 
 function renderAdmin() {
   const box = $("#admin");
@@ -1052,12 +1069,14 @@ function renderAdmin() {
   const avgAll = seenAll.length ? Math.round(seenAll.reduce((a, r) => a + r.avg * r.seen, 0) / seenAll.reduce((a, r) => a + r.seen, 0)) : "—";
   const maxTotal = Math.max(...rows.map((r) => r.total), 1);
   box.innerHTML = `
+    <div class="admin-head"><h2>Today at Govt. Hospital, Hosur</h2><span class="sample-tag" title="Seeded demo patients plus whatever you do on this page. Not real hospital data.">Sample hospital data</span></div>
     <div class="admin-tiles">
       <div class="tile"><small>Patients today</small><b>${all}</b></div>
       <div class="tile"><small>Waiting now</small><b>${rows.reduce((a, r) => a + r.waiting, 0)}</b></div>
       <div class="tile"><small>Average wait to see a doctor</small><b>${avgAll}<span> min</span></b></div>
       <div class="tile ${em ? "danger" : ""}"><small>Sent to Casualty</small><b>${em}</b></div>
     </div>
+    ${queue.some((p) => p.registeredMs) ? `<div class="impact-row"><b>⏱ Voice registration on this page: ${fmtDur(queue.filter((p) => p.registeredMs).at(-1).registeredMs)}</b><span>Counter queue for an OPD card today: about 45 min on average, up to 3 hours (published hospital studies).</span></div>` : ""}
     <table class="admin-table">
       <thead><tr><th>Department</th><th>Patients</th><th>Waiting</th><th>Avg wait</th><th>Longest waiting</th><th>No-shows</th><th>Doctors</th></tr></thead>
       <tbody>${rows
@@ -1100,7 +1119,7 @@ function liveDetail(p) {
       <span class="d-token">${esc(p.token)}</span>
       <div class="d-title">
         <h2>${esc(p.name)}${p.age ? `, ${esc(p.age)}` : ""} <span class="lang-badge">${esc(langInfo(p.lang).english)}</span></h2>
-        <p>${p.dept ? `${esc(p.dept)} · ${esc(p.room || "")} · ` : ""}<span class="status ${p.status}">${STATUS_TEXT[p.status] || p.status}</span></p>
+        <p>${p.dept ? `${esc(p.dept)} · ${esc(p.room || "")} · ` : ""}<span class="status ${p.status}">${STATUS_TEXT[p.status] || p.status}</span>${p.registeredMs ? ` <span class="reg-time" title="From tapping a language to getting the OPD token">⏱ Registered by voice in ${fmtDur(p.registeredMs)}</span>` : ""}</p>
       </div>
       <div class="d-actions">${actions(p)}</div>
     </div>`;
@@ -1249,6 +1268,15 @@ function render() {
   renderJourney();
 }
 
+// ---------------- Guided tour hook (read-only) ----------------
+window.saathi = {
+  get step() { return state.step; },
+  get pending() { return Boolean(state.pending); },
+  get busy() { return state.busy; },
+  get registeredMs() { return queue.find((p) => p.live)?.registeredMs || 0; },
+  get mode() { return state.mode; },
+};
+
 // ---------------- Boot ----------------
 const EMPTY_DETAIL = $("#detail").innerHTML;
 $("#deskDept").innerHTML = DEPARTMENTS.map((d) => `<option>${esc(d.name)}</option>`).join("");
@@ -1278,6 +1306,27 @@ document.querySelectorAll("[data-view]").forEach((b) =>
   }),
 );
 $("#staffBtn").addEventListener("click", askForStaff);
+
+// ---------------- Intro, guided demo, sides ----------------
+$("#glossToggle").addEventListener("change", (e) => document.body.classList.toggle("gloss", e.target.checked));
+document.querySelectorAll(".side-tabs [data-side]").forEach((b) => b.addEventListener("click", () => (document.body.dataset.side = b.dataset.side)));
+$("#tourBtn").addEventListener("click", startTour);
+$("#tourStop").addEventListener("click", stopTour);
+$("#introTour").addEventListener("click", startTour);
+$("#introSelf").addEventListener("click", () => {
+  $("#intro").hidden = true;
+  sessionStorage.setItem("saathi-intro", "seen");
+});
+$("#endSelf").addEventListener("click", () => {
+  $("#tourEnd").hidden = true;
+  sessionStorage.setItem("saathi-intro", "seen");
+  location.reload();
+});
+$("#endReplay").addEventListener("click", () => {
+  $("#tourEnd").hidden = true;
+  sessionStorage.setItem("saathi-tour", "A");
+  location.reload();
+});
 setInterval(() => state.view === "admin" && renderAdmin(), 30_000);
 
 $("#resetBtn").addEventListener("click", () => {
@@ -1293,5 +1342,7 @@ loadStatus().then(renderDeviceChip);
 showLanguagePicker();
 setMic("off");
 render();
+const params = new URLSearchParams(location.search);
+if (!resumeTour() && !params.has("skipintro") && !sessionStorage.getItem("saathi-intro")) $("#intro").hidden = false;
 // Warm up the voice list (Chrome loads voices lazily).
 voiceFor("en-IN");
