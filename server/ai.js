@@ -320,6 +320,8 @@ export async function askAboutPlan({ question, lang, plan }) {
   if (!plan || !Array.isArray(plan.medicines)) throw Object.assign(new Error("No approved plan"), { status: 400 });
   question = clip(question, 500);
   const em = R.detectEmergency(question);
+  // "எதுவும் இல்லை" / "thanks": no more questions, so close kindly instead of bothering the doctor
+  if (!em.flag && R.isClosing(question)) return { answer_native: (R.T[lang] || R.T.en).closing, grounded: true, closing: true, english: "No more questions", emergency: false, emergency_reason_en: "", source: "rules" };
   const rules = () => R.answerFromPlan(question, plan, lang);
   const claude = async () =>
     claudeJSON(

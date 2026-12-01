@@ -993,6 +993,11 @@ function addMedCard(plan) {
 
 async function askAboutPlan(text) {
   const res = await api("/api/ask", { question: text, lang: state.lang, plan: patient.approvedPlan });
+  if (res.closing) {
+    patient.log.push({ who: "patient", main: "No more questions", sub: text, back: `Saathi: ${res.answer_native}` });
+    render();
+    return say(res.answer_native, { gloss: "Okay. Take care and get well soon. If you have a doubt, press the mic and ask." });
+  }
   if (!res.grounded) {
     // Not in the approved plan: Saathi says "please ask your doctor" and the question waits here.
     if (!res.english) res.english = await api("/api/translate", { text, from: state.lang, to: "en" }).then((t) => t.text).catch(() => "");
