@@ -12,6 +12,57 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(here, "..", "public");
 const PORT = Number(process.env.PORT || 3000);
 const MAX_BODY = 64 * 1024;
+// Optional local voice service (voice/server.py: Whisper ears + MMS voice). Off if unreachable.
+const VOICE_URL = (process.env.VOICE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+const MAX_AUDIO = 10 * 1024 * 1024;
+const LANGS = ["ta", "kn", "te", "hi", "en"];
+
+async function voiceHealth() {
+  try {
+    const r = await fetch(`${VOICE_URL}/health`, { signal: AbortSignal.timeout(1500) });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+function readRaw(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(Object.assign(new Error("Body too large"), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+/** Forward speech to the local voice service (same-origin for the browser, no CORS). */
+async function voiceProxy(req, res, url, kind) {
+  const lang = url.searchParams.get("lang");
+  if (!LANGS.includes(lang)) return send(res, 400, { error: "Unsupported language" });
+  try {
+    const body = await readRaw(req, kind === "stt" ? MAX_AUDIO : MAX_BODY);
+    const r = await fetch(`${VOICE_URL}/${kind}?lang=${lang}`, {
+      method: "POST",
+      headers: { "Content-Type": req.headers["content-type"] || "application/octet-stream" },
+      body,
+      signal: AbortSignal.timeout(kind === "stt" ? 45_000 : 30_000),
+    });
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.writeHead(r.status, { "Content-Type": r.headers.get("content-type") || "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    res.end(buf);
+  } catch (err) {
+    send(res, err.status || 502, { error: err.status ? err.message : "Local voice service is not running" });
+  }
+}
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -120,7 +171,12 @@ const server = http.createServer(async (req, res) => {
   }
   const key = `${req.method} ${url.pathname}`;
 
-  if (key === "GET /api/status") return send(res, 200, ai.status());
+  if (key === "GET /api/status") return send(res, 200, { ...ai.status(), voice: await voiceHealth() });
+  if (key === "GET /api/voice") return send(res, 200, (await voiceHealth()) || { stt: null, tts: [] });
+  if (key === "POST /api/stt" || key === "POST /api/tts") {
+    if (rateLimited(req)) return send(res, 429, { error: "Too many requests. Please wait a minute." });
+    return voiceProxy(req, res, url, key === "POST /api/stt" ? "stt" : "tts");
+  }
   if (key === "GET /healthz") return send(res, 200, { ok: true });
 
   const handler = routes[key];

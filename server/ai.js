@@ -9,12 +9,18 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const EFFORT = EFFORTS.includes(process.env.CLAUDE_EFFORT) ? process.env.CLAUDE_EFFORT : "low"; // voice UX: keep turns fast
 const hasKey = Boolean(process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY.trim() && !/^(sk-ant-\.\.\.|your|changeme)/i.test(process.env.ANTHROPIC_API_KEY.trim()));
 const client = hasKey ? new Anthropic({ timeout: 25_000, maxRetries: 0 }) : null;
+// Optional small open model on this computer (Ollama), used only when there is no Claude key,
+// and only to fill gaps the rules can't: an answer they didn't understand, a sentence not in the
+// phrasebook. Safety checks (emergencies) and the care plan always stay on rules or Claude.
+const LOCAL_MODEL = (process.env.LOCAL_LLM_MODEL || "").trim();
+const OLLAMA_URL = (process.env.OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/+$/, "");
+const useLocal = () => !client && Boolean(LOCAL_MODEL);
 
 const LANG_NAMES = { ta: "Tamil", kn: "Kannada", te: "Telugu", hi: "Hindi", en: "English" };
 const FIELDS = ["consent", "name", "age", "phone", "problem", "since", "allergies", "confirm"];
 
 export function status() {
-  return { mode: hasKey ? "claude" : "demo", model: hasKey ? MODEL : null, languages: R.LANGS };
+  return { mode: hasKey ? "claude" : LOCAL_MODEL ? "local" : "demo", model: hasKey ? MODEL : LOCAL_MODEL || null, languages: R.LANGS };
 }
 
 const SYSTEM = `You are Saathi, the voice assistant of a busy Indian government hospital OPD (Hosur and Bengaluru).
@@ -47,6 +53,28 @@ async function claudeJSON(task, user, schema, maxTokens = 2000, timeout = 12_000
   if (response.stop_reason === "max_tokens") throw new Error("Claude response was cut off");
   const text = response.content.filter((b) => b.type === "text").map((b) => b.text).join("");
   return JSON.parse(text);
+}
+
+// Same task on the local open model, via Ollama's JSON-schema output. Any failure -> caller keeps rules.
+async function localJSON(task, user, schema, maxTokens = 400, timeout = 20_000) {
+  const res = await fetch(`${OLLAMA_URL}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: LOCAL_MODEL,
+      stream: false,
+      format: schema,
+      options: { temperature: 0, num_predict: maxTokens },
+      messages: [
+        { role: "system", content: SYSTEM },
+        { role: "user", content: `TASK: ${task}\n\n${user}` },
+      ],
+    }),
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!res.ok) throw new Error(`Local model: HTTP ${res.status}`);
+  const data = await res.json();
+  return JSON.parse(data.message?.content || "{}");
 }
 
 // Run Claude, fall back to rules on any failure. Always returns { ...result, source }.
@@ -166,6 +194,31 @@ Return:
     return { understood: r.understood, value: r.value, english: r.english, confidence: r.confidence, readback_native: r.readback_native, yes: yesNo, emergency };
   };
 
+  if (useLocal() && !["consent", "confirm"].includes(field)) {
+    const base = rules();
+    // Rules are sure (a known symptom, a 10-digit phone, a clear age): keep them. Fast and checkable.
+    const unsure = !base.understood || base.confidence !== "high";
+    if (!unsure) return { ...base, source: "demo" };
+    try {
+      const r = await localJSON(
+        "Understand ONE spoken answer during OPD registration intake.",
+        `Patient language: ${LANG_NAMES[lang]}. Question: ${field} (name = name; age = years; phone = 10 digits; problem = health problem as short English symptoms; since = duration like "3 days"; allergies = medicine allergies or "No known allergies").
+Transcript: """${transcript}"""
+Return understood (false if it does not answer the question), value (short normalised English answer), english (English translation of what they said), confidence (high/medium/low).`,
+        S({ understood: bool, value: str, english: str, confidence: conf }),
+      );
+      // Small models make things up: accept only answers that pass the same checks as the rules.
+      const v = String(r.value || "").trim();
+      const valid = r.understood && v && (field !== "phone" || /^\d{10}$/.test(v)) && (field !== "age" || (/^\d{1,3}$/.test(v) && +v > 0 && +v < 120));
+      if (!valid) return { ...base, source: "demo" };
+      // Never "high" from a small model: medium makes Saathi read the answer back for a yes.
+      return { ...base, understood: true, value: v, english: String(r.english || v), confidence: "medium", readback_native: "", source: "local" };
+    } catch (err) {
+      console.warn("[intake] local model failed, using rules:", err.message);
+      return { ...base, source: "demo" };
+    }
+  }
+
   return withFallback("intake", claude, rules);
 }
 
@@ -215,8 +268,31 @@ emergency: true if the patient describes an emergency symptom.`,
       S({ text: str, back_translation: str, emergency: bool }),
       800,
     );
-  const out = await withFallback("translate", claude, rules);
   const em = from !== "en" ? R.detectEmergency(text) : { flag: false };
+  if (useLocal()) {
+    const base = rules();
+    // Doctor's sentence is in the phrasebook: its reviewed wording beats any small model.
+    if (from === "en" && base.matched) return { ...base, source: "demo", emergency: em.flag };
+    try {
+      const one = (t, f, to2) =>
+        localJSON(
+          "Translate one spoken sentence between a doctor and a patient. Translate only; do not answer it or add anything.",
+          `From ${LANG_NAMES[f]} to ${LANG_NAMES[to2]}${to2 === "en" ? "" : ` (write in ${LANG_NAMES[to2]} script)`}. Keep medicine names and numbers exactly.${simple ? " Use the simplest everyday words." : ""}
+Text: """${t}"""`,
+          S({ text: str }),
+        ).then((r) => String(r.text || "").trim());
+      const out = await one(text, from, to);
+      if (!out) throw new Error("empty translation");
+      // The doctor always gets a check: a back-translation of what the patient will hear,
+      // or, for the patient's words, the medical keywords the rules picked out.
+      const back = from === "en" ? await one(out, to, from) : base.matched ? base.text : "";
+      return { text: out, back_translation: back, matched: true, source: "local", emergency: em.flag };
+    } catch (err) {
+      console.warn("[translate] local model failed, using phrasebook:", err.message);
+      return { ...base, source: "demo", emergency: em.flag };
+    }
+  }
+  const out = await withFallback("translate", claude, rules);
   return { ...out, emergency: Boolean(out.emergency || em.flag) };
 }
 

@@ -4,7 +4,21 @@
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-export const canListen = Boolean(Recognition);
+// Local open models (voice/server.py via /api/stt, /api/tts): Whisper ears, MMS voice.
+// When present they replace the browser's speech; when absent, nothing changes.
+export const local = { stt: false, tts: [] };
+export async function initLocalVoice() {
+  try {
+    const v = await fetch("/api/voice").then((r) => r.json());
+    local.stt = Boolean(v.stt) && "MediaRecorder" in window && Boolean(navigator.mediaDevices?.getUserMedia);
+    local.tts = Array.isArray(v.tts) ? v.tts : [];
+  } catch {
+    /* no local service: browser speech */
+  }
+  return local;
+}
+
+export const canListen = Boolean(Recognition) || ("MediaRecorder" in window && Boolean(navigator.mediaDevices?.getUserMedia));
 export const canSpeak = "speechSynthesis" in window;
 export const isBrave = Boolean(navigator.brave);
 
@@ -16,6 +30,7 @@ let active = null;
  * Call stopListening() to finish early (tap-to-stop).
  */
 export function listen({ lang, continuous = false, onInterim } = {}) {
+  if (local.stt) return listenLocal({ lang, continuous, onInterim });
   if (!Recognition) return Promise.reject(Object.assign(new Error("unsupported"), { code: "unsupported" }));
   stopListening();
   return new Promise((resolve, reject) => {
@@ -60,7 +75,69 @@ export function listen({ lang, continuous = false, onInterim } = {}) {
   });
 }
 
+// ---------- Local ears: record, then Whisper on this computer ----------
+let recorder = null;
+
+async function listenLocal({ lang, continuous, onInterim }) {
+  stopListening();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+  } catch (err) {
+    throw Object.assign(new Error(err.name), { code: err.name === "NotAllowedError" ? "not-allowed" : "audio-capture" });
+  }
+  const chunks = [];
+  const rec = new MediaRecorder(stream);
+  recorder = rec;
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+
+  // Stop by itself after a pause once the person has spoken (tap-to-stop also works).
+  // Dictation (continuous) only stops on tap, or after 90 s.
+  const ctx = new AudioContext();
+  const analyser = ctx.createAnalyser();
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  const started = Date.now();
+  let lastLoud = 0;
+  let spoke = false;
+  const tick = setInterval(() => {
+    analyser.getFloatTimeDomainData(buf);
+    const rms = Math.sqrt(buf.reduce((a, x) => a + x * x, 0) / buf.length);
+    const t = Date.now();
+    if (rms > 0.02) {
+      lastLoud = t;
+      spoke = true;
+    }
+    onInterim?.(spoke ? "🎙 Listening… (on this computer)" : "🎙 Speak now…");
+    const quiet = spoke && t - lastLoud > 1400;
+    const tooLong = t - started > (continuous ? 90_000 : 20_000);
+    const nothing = !spoke && t - started > 8000;
+    if ((!continuous && (quiet || nothing)) || tooLong) stopListening();
+  }, 100);
+
+  const audio = await new Promise((resolve) => {
+    rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || "audio/webm" }));
+    rec.start(250);
+  });
+  clearInterval(tick);
+  stream.getTracks().forEach((tr) => tr.stop());
+  ctx.close();
+  if (recorder === rec) recorder = null;
+  if (!spoke || audio.size < 2000) return "";
+  onInterim?.("✍️ Writing down what you said…");
+  const res = await fetch(`/api/stt?lang=${encodeURIComponent(lang.split("-")[0])}`, { method: "POST", headers: { "Content-Type": audio.type }, body: audio });
+  if (!res.ok) throw Object.assign(new Error("local-stt"), { code: "network" });
+  return String((await res.json()).text || "").trim();
+}
+
 export function stopListening() {
+  if (recorder && recorder.state !== "inactive") {
+    try {
+      recorder.stop();
+    } catch {
+      /* already stopped */
+    }
+  }
   if (active) {
     try {
       active.stop();
@@ -70,7 +147,7 @@ export function stopListening() {
   }
 }
 
-export const isListening = () => Boolean(active);
+export const isListening = () => Boolean(active || recorder);
 
 // ---------- Text to speech ----------
 let voices = [];
@@ -119,8 +196,39 @@ function speakChunk(text, bcp47, voice, rate) {
  * Speak text sentence by sentence (Chrome's online voices stop after ~15 s of one utterance).
  * Resolves when finished; resolves { spoken: false, reason: "no-voice" } if no voice is installed.
  */
+// ---------- Local voice: MMS on this computer ----------
+let playing = null;
+
+async function speakLocal(text, lang, rate, mine) {
+  const res = await fetch(`/api/tts?lang=${lang}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+  if (!res.ok) throw new Error(`tts ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  if (mine !== generation) return URL.revokeObjectURL(url), { spoken: false, reason: "interrupted" };
+  const audio = new Audio(url);
+  audio.playbackRate = Math.max(0.6, rate / 0.92); // "Slower" = 0.68 -> about 0.74x
+  playing = audio;
+  await new Promise((resolve) => {
+    audio.onended = audio.onerror = audio.onpause = resolve;
+    audio.play().catch(resolve);
+  });
+  if (playing === audio) playing = null;
+  URL.revokeObjectURL(url);
+  return { spoken: mine === generation, voice: "local" };
+}
+
 export async function speak(text, bcp47, { rate = 0.92 } = {}) {
-  if (!canSpeak || !text) return { spoken: false };
+  if (!text) return { spoken: false };
+  const lang = bcp47.split("-")[0];
+  if (local.tts.includes(lang)) {
+    const mine = ++generation;
+    if (canSpeak) speechSynthesis.cancel();
+    try {
+      return await speakLocal(text, lang, rate, mine);
+    } catch {
+      /* local voice failed: fall through to the browser's voice */
+    }
+  }
+  if (!canSpeak) return { spoken: false };
   const voice = voiceFor(bcp47);
   if (!voice && !bcp47.startsWith("en")) return { spoken: false, reason: "no-voice" };
   const mine = ++generation;
@@ -138,5 +246,6 @@ export async function speak(text, bcp47, { rate = 0.92 } = {}) {
 
 export function stopSpeaking() {
   generation++;
+  if (playing) playing.pause();
   if (canSpeak) speechSynthesis.cancel();
 }

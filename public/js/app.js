@@ -1,7 +1,7 @@
 // Saathi front end: the patient phone (left) and the hospital console (right) on one page.
 // The patient only ever speaks; every reply is a voice note in their language.
 import { LANGS, S, SAMPLES, DOCTOR_SAMPLES, DELETE_WORDS, fill } from "./i18n.js";
-import { listen, stopListening, canListen, isBrave, speak, stopSpeaking, voiceFor } from "./speech.js";
+import { listen, stopListening, canListen, isBrave, speak, stopSpeaking, voiceFor, initLocalVoice, local } from "./speech.js";
 import { DEPARTMENTS, DOCTORS, seedQueue, seedCounters } from "./seed.js";
 import { startTour, stopTour, resumeTour } from "./tour.js";
 
@@ -70,8 +70,14 @@ async function loadStatus() {
     const s = await fetch("/api/status").then((r) => r.json());
     state.mode = s.mode;
     pill.className = `chip chip-mode ${s.mode}`;
-    pill.textContent = s.mode === "claude" ? "Claude AI · live" : "Offline mode · built-in rules";
-    pill.title = s.mode === "claude" ? `Understanding and translation by ${s.model}` : "No AI key on this server: Saathi understands the 5 languages with built-in rules (sample lines and common phrases). With an Anthropic key it understands free-form speech.";
+    const ears = s.voice?.stt ? "Whisper" : "";
+    const mouth = s.voice?.tts?.length ? `MMS voice (${s.voice.tts.join(", ")})` : "";
+    const voice = [ears, mouth].filter(Boolean).join(" + ");
+    pill.textContent = s.mode === "claude" ? "Claude AI · live" : s.mode === "local" ? `Local open models · ${s.model}` : voice ? "Local voice · built-in rules" : "Offline mode · built-in rules";
+    pill.title =
+      (s.mode === "claude" ? `Understanding and translation by ${s.model}.` : s.mode === "local" ? `Built-in rules first; ${s.model} (running on this computer) fills gaps the rules miss. Emergencies and care plans stay on rules.` : "No AI key on this server: Saathi understands the 5 languages with built-in rules (sample lines and common phrases). With an Anthropic key it understands free-form speech.") +
+      (voice ? ` Speech on this computer: ${voice}.` : "");
+    if (s.mode === "local") pill.className = "chip chip-mode claude";
   } catch {
     pill.textContent = "Server offline";
   }
@@ -772,7 +778,8 @@ async function patientToDoctor(text) {
   render();
   const res = await api("/api/translate", { text, from: state.lang, to: "en" });
   entry.main = res.text;
-  if (res.source !== "claude") {
+  if (res.source === "local") entry.back = res.back_translation ? `Rule check: ${res.back_translation}` : "Translated by the local model (no rule check for this sentence).";
+  else if (res.source !== "claude") {
     const local = await browserTranslate(text, state.lang, "en");
     if (local) {
       entry.main = local;
@@ -1217,7 +1224,7 @@ function liveDetail(p) {
     const conf = c === "confirming" ? `<span class="conf medium"></span>` : c ? `<span class="conf ${c}"></span>` : "";
     return `<tr class="${cls}"><td>${FIELD_LABEL[f]}</td><td class="val">${has ? conf + esc(p.english[f] || p.answers[f]) + (c === "confirming" ? ' <span class="hint">· confirming…</span>' : "") : "—"}</td><td class="orig">${has ? esc(p.transcripts[f]) : ""}</td></tr>`;
   }).join("");
-  const src = { claude: "Understood by Claude", "demo-fallback": "Rules (Claude unavailable)", demo: "Demo rules (no API key)" }[p.source] || "";
+  const src = { claude: "Understood by Claude", local: "Rules + local model", "demo-fallback": "Rules (Claude unavailable)", demo: "Demo rules (no API key)" }[p.source] || "";
 
   const secs = [
     ["sec-summary", "Summary"],
@@ -1444,7 +1451,7 @@ setInterval(() => ($("#clock").textContent = new Date().toLocaleTimeString([], {
 $("#clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 if (!canListen || isBrave) $("#helperNote").innerHTML = `${isBrave ? "Brave doesn't provide speech recognition." : "This browser can't do speech recognition."} Use <b>Google Chrome</b> for voice, or tap <b>∿</b> / ⌨ to try it.`;
-loadStatus().then(renderDeviceChip);
+initLocalVoice().then(() => loadStatus()).then(renderDeviceChip);
 showLanguagePicker();
 setMic("off");
 render();
