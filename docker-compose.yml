@@ -9,4 +9,8 @@ services:
       CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
       CLAUDE_EFFORT: ${CLAUDE_EFFORT:-low}
       PORT: 3000
+      # Optional local open models (README, "Local open models"); empty = off.
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      VOICE_URL: ${VOICE_URL:-}
     restart: unless-stopped

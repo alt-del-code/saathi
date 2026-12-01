@@ -1,12 +1,12 @@
-// Checks the local open models end to end, against a running Saathi (default http://localhost:3001):
+// Checks the local open models end to end, against a running Saathi (default http://localhost:3000):
 //   1. Ears:  recorded speech -> Whisper (via /api/stt) -> what Saathi understood (/api/intake)
 //   2. Brain: lines the built-in rules don't know -> does gemma3:1b (LOCAL_LLM_MODEL) do better?
 //   3. Voice: MMS speaks Kannada and Tamil (/api/tts returns audio)
-// Usage: node test/local-models.mjs <dir with NN_lang.wav files + lines.txt>
+// Usage: npm run test:local -- <dir from test/make-test-audio.sh>
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const BASE = process.env.BASE || "http://localhost:3001";
+const BASE = process.env.BASE || "http://localhost:3000";
 const dir = process.argv[2];
 const post = (p, body, type = "application/json") =>
   fetch(BASE + p, { method: "POST", headers: { "Content-Type": type }, body: type === "application/json" ? JSON.stringify(body) : body });
@@ -73,7 +73,7 @@ for (const lang of ["kn", "ta"]) {
   const t0 = Date.now();
   const r = await post(`/api/tts?lang=${lang}`, { text: lang === "kn" ? "ನಿಮ್ಮ OPD ಟೋಕನ್ GM-030. ಕುಳಿತು ಕಾಯಿರಿ." : "உடனே Casualty-க்கு போங்க." });
   const buf = Buffer.from(await r.arrayBuffer());
-  check(`Voice ${lang}: MMS speaks`, r.ok && buf.slice(0, 4).toString() === "RIFF" && buf.length > 20_000, `${(buf.length / 1024).toFixed(0)} KB wav in ${Date.now() - t0} ms`);
+  check(`Voice ${lang}: MMS speaks`, r.ok && buf.subarray(0, 4).toString() === "RIFF" && buf.length > 20_000, `${(buf.length / 1024).toFixed(0)} KB wav in ${Date.now() - t0} ms`);
 }
 
 console.log(results.join("\n"));
