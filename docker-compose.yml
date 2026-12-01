@@ -1,0 +1,12 @@
+services:
+  saathi:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # Optional. Without a key Saathi starts in demo mode (rule-based, 5 languages).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-opus-5-5}
+      CLAUDE_EFFORT: ${CLAUDE_EFFORT:-low}
+      PORT: 3000
+    restart: unless-stopped

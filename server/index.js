@@ -1,0 +1,114 @@
+// Saathi server: serves the web app and a small JSON API.
+// The browser does speech (Web Speech API); this server does the thinking.
+// With ANTHROPIC_API_KEY set it uses Claude. Without it, it runs rule-based demo mode.
+import http from "node:http";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as ai from "./ai.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.resolve(here, "..", "public");
+const PORT = Number(process.env.PORT || 3000);
+const MAX_BODY = 64 * 1024;
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
+};
+
+const routes = {
+  "POST /api/intake": ai.intakeTurn,
+  "POST /api/summary": ai.summarise,
+  "POST /api/translate": ai.translate,
+  "POST /api/careplan": ai.carePlan,
+  "POST /api/ask": ai.askAboutPlan,
+};
+
+function send(res, status, body, headers = {}) {
+  const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
+  res.writeHead(status, {
+    "Content-Type": isJson ? MIME[".json"] : headers["Content-Type"] || "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    ...headers,
+  });
+  res.end(isJson ? JSON.stringify(body) : body);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on("data", (c) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(Object.assign(new Error("Body too large"), { status: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      try {
+        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {});
+      } catch {
+        reject(Object.assign(new Error("Invalid JSON"), { status: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+async function serveStatic(req, res, pathname) {
+  const rel = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  const file = path.resolve(PUBLIC_DIR, rel);
+  if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(res, 403, "Forbidden");
+  try {
+    const data = await fs.readFile(file);
+    const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache" });
+    res.end(data);
+  } catch {
+    send(res, 404, "Not found");
+  }
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  const key = `${req.method} ${url.pathname}`;
+
+  if (key === "GET /api/status") return send(res, 200, ai.status());
+  if (key === "GET /healthz") return send(res, 200, { ok: true });
+
+  const handler = routes[key];
+  if (handler) {
+    try {
+      const body = await readJson(req);
+      const started = Date.now();
+      const result = await handler(body);
+      console.log(`${key} ${result.source || ""} ${Date.now() - started}ms`);
+      return send(res, 200, result);
+    } catch (err) {
+      console.error(`${key} failed:`, err.message);
+      return send(res, err.status || 500, { error: err.message || "Server error" });
+    }
+  }
+
+  if (req.method === "GET" || req.method === "HEAD") return serveStatic(req, res, url.pathname);
+  send(res, 405, "Method not allowed");
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  const s = ai.status();
+  console.log(`Saathi running on http://localhost:${PORT}`);
+  console.log(s.mode === "claude" ? `AI: Claude (${s.model})` : "AI: key not set, running demo mode (rule-based)");
+});
+
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => server.close(() => process.exit(0)));

@@ -1,0 +1,112 @@
+# Saathi — speak once, skip the queue, leave with clarity
+
+Saathi is a voice-first OPD helper for Indian government hospitals. It started at Hosur Government Hospital, where one of us waited two hours after a dog bite, in a border city where Tamil, Telugu, Kannada and Hindi speakers share one queue.
+
+A patient sends **voice notes** in their own language. Saathi registers them, catches emergencies on the first sentence, issues an OPD token, interprets between doctor and patient, and sends the **doctor-approved care plan back as a voice note** plus a picture medicine card. The patient never has to type or read.
+
+**Theme:** Healthcare access · **Team:** Doing AI (Billgill Immanuvel, Nithish Singh) · Scaler × Wispr Flow, *India Runs on Voice*, Round 2
+
+---
+
+## Run it
+
+```bash
+docker compose up --build
+```
+
+Open **http://localhost:3000** in **Google Chrome**.
+
+- It starts with **no API key** in *Demo mode*: built-in rules for Tamil, Kannada, Telugu, Hindi and English. The full flow works.
+- In demo mode, anything the doctor says that isn't in the built-in phrase list is translated **on the computer** by Chrome's built-in translator (Translator API). The language model downloads once when the patient taps their language; the console shows *On-device translation · ready*. Nothing the doctor says reaches the patient in English without a warning on the console.
+- For free-form understanding and translation, add an Anthropic key and restart:
+
+  ```bash
+  cp .env.example .env    # then put your key in ANTHROPIC_API_KEY
+  docker compose up --build
+  ```
+
+  The top bar switches from **Demo mode** to **Claude AI · live**.
+
+Without Docker (Node 20+):
+
+```bash
+npm install
+npm start          # http://localhost:3000
+npm test           # 8 checks on the demo-video lines, no key needed
+```
+
+### Browser and voice notes
+
+- **Speech-to-text** uses the browser's Web Speech API, so use **Chrome**. Brave and Firefox don't provide it; there the app explains this and you can type, or tap **∿** to send a sample line.
+- **Text-to-speech** uses the voices installed on the computer. On macOS add Tamil/Kannada/Telugu/Hindi voices in *System Settings → Accessibility → Spoken Content → System voice → Manage voices*. If a voice is missing, Saathi shows the reply as text and says so.
+- **No microphone?** Tap **∿** under the phone (or the sample buttons on the console). Sample lines go through exactly the same pipeline as speech.
+
+---
+
+## What works in this prototype
+
+One page: a **WhatsApp-style patient phone** (simulator) on the left, the **hospital console** on the right.
+
+| # | Step | What happens |
+|---|---|---|
+| 1 | **Language** | One tap on a tile written in the patient's own script. After that, everything is voice. |
+| 2 | **Consent + spoken intake** | Max 6 short questions, one at a time: name, age, phone, problem, since when, allergies. Numbers work as digits, Kannada/Tamil words or English words ("nine eight four…"). Code-mixed speech is fine. |
+| 3 | **Read-back** | Phone number, problem + duration, and allergies are read back ("Fever for 3 days. Is that right?"). Unclear audio gets a polite "please say it again, closer to the phone"; after two tries the field is marked *check* for staff. |
+| 4 | **Emergency check** | Every sentence is checked (dog/animal bite, chest pain, breathlessness, bleeding, stroke, poisoning, unconsciousness, accident/burn, the word *emergency*). Intake stops, the patient is sent to Casualty in their language, and the console shows a red alert with the original words. A false alarm beats a missed one, so the keyword check runs even when Claude is on. |
+| 5 | **OPD token** | Department and room are picked from the complaint. A token card (large number, room, wait, QR) appears and is read aloud. |
+| 6 | **Console** | Live queue, English summary for the doctor, every answer beside the patient's own words, low-confidence answers highlighted. **See now** or **Send for vitals first**. |
+| 7 | **Interpreter** | Doctor speaks English, the patient hears their language. The patient answers on the phone, the doctor reads English. The doctor also sees a back-translation of what the patient heard. |
+| 8 | **Care plan** | Doctor dictates in English. It is structured into a medicine schedule, with an allergy cross-check. **Nothing reaches the patient until the doctor taps Approve.** |
+| 9 | **Voice care plan** | The patient gets a voice note in their language and a picture card (morning/afternoon/night, before/after food, days). Medicine timings come from fixed templates, never paraphrased. |
+| 10 | **Questions** | The patient can ask by voice. Answers come only from the approved plan; anything else goes to the doctor. |
+
+### Not in the prototype yet (Round 3 / pilot)
+
+Real WhatsApp Business number; Sarvam AI / Bhashini speech models (22 languages, noisy wards, automatic language detection); live queue voice updates; medicine reminders; front-desk mode for patients without phones; ABHA / HMIS integration.
+
+---
+
+## How it is built
+
+```
+Browser (Chrome)                          Node.js server (no framework)
+┌───────────────────────────────┐         ┌─────────────────────────────────────┐
+│ Web Speech API  ── speech-to-text ──▶   │ POST /api/intake    understand 1 answer
+│ (ta/kn/te/hi/en-IN)            │  JSON   │ POST /api/summary   doctor note + dept
+│ speechSynthesis ◀─ voice notes ─│ ◀────▶ │ POST /api/translate interpreter
+│ Patient phone + hospital console│         │ POST /api/careplan  dictation → schedule
+└───────────────────────────────┘         │ POST /api/ask       grounded Q&A
+                                          │   ├─ Claude (claude-opus-5-5, structured JSON)
+                                          │   └─ demo rules (server/rules.js) if no key / on error
+                                          └─────────────────────────────────────┘
+```
+
+| File | What it does |
+|---|---|
+| `server/index.js` | Static files + JSON API, body limits, no secrets needed |
+| `server/ai.js` | One function per task. Claude with JSON-schema structured output and server-side refusal fallback; any failure falls back to rules |
+| `server/rules.js` | Demo brain: multilingual emergency keywords, yes/no, numbers in 5 scripts, symptoms → department, dictation parser, patient-language care-plan templates, phrasebook interpreter |
+| `public/js/app.js` | Conversation state machine, phone UI, console, interpreter, care plan |
+| `public/js/i18n.js` | Every patient-facing sentence in Tamil, Kannada, Telugu, Hindi and English |
+| `public/js/speech.js` | Speech-to-text and text-to-speech wrappers |
+| `test/rules.test.js` | Checks on the exact demo lines |
+| `docs/` | Pitch deck text and demo video script |
+
+### Environment variables
+
+| Variable | Default | |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | *(empty)* | Optional. Empty means demo mode. |
+| `CLAUDE_MODEL` | `claude-opus-5-5` | |
+| `CLAUDE_EFFORT` | `low` | Kept low so voice turns stay quick |
+| `PORT` | `3000` | |
+
+### Safety choices
+
+- The doctor approves every care plan before the patient sees or hears it.
+- Medicine timings, food instructions and days are rendered from fixed templates in each language, not free text.
+- Critical answers are read back and confirmed; low-confidence answers are flagged for staff.
+- The emergency check is biased towards false alarms and runs in both modes.
+- The patient's own words are always shown next to the English, so staff can check.
+
+This is a prototype for a hackathon. It is not a medical device and stores nothing: all patient data lives in the browser tab and disappears on reload.
