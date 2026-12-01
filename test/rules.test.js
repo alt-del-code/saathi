@@ -114,3 +114,14 @@ test("doctor's warning signs are kept apart from advice and never invented", () 
   assert.deepEqual(none.warnings_native, []);
   assert.ok(none.warning_native.length > 0, "the fixed safety line is always there");
 });
+
+test("rate-limit key: one key per IPv4 address or IPv6 /64, however it is written", async () => {
+  const { clientKey } = await import("../server/client-key.js");
+  assert.equal(clientKey("::ffff:10.0.0.7"), "10.0.0.7");
+  assert.equal(clientKey("192.168.1.5"), "192.168.1.5");
+  const same = ["2001:db8::1", "2001:db8:0:0::2", "2001:0db8:0000:0000:1:2:3:4", "2001:db8::ffff:1.2.3.4", "2001:db8::1%en0"];
+  assert.equal(new Set(same.map(clientKey)).size, 1, same.map(clientKey).join(" "));
+  assert.notEqual(clientKey("2001:db8:0:1::1"), clientKey("2001:db8::1"));
+  assert.equal(clientKey("::1"), "0:0:0:0::/64");
+  assert.equal(clientKey(undefined), "?");
+});

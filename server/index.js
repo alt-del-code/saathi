@@ -6,6 +6,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as ai from "./ai.js";
+import { clientKey } from "./client-key.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(here, "..", "public");
@@ -91,21 +92,23 @@ const RATE_LIMIT = Number(process.env.RATE_LIMIT_PER_MIN) || 120;
 const GLOBAL_LIMIT = Number(process.env.RATE_LIMIT_GLOBAL_PER_MIN) || RATE_LIMIT * 10; // all clients together
 const hits = new Map(); // client -> { start, n }
 const allClients = { start: Date.now(), n: 0 };
+
 function rateLimited(req) {
   const t = Date.now();
-  // A cap across all clients, so many addresses can't add up to an unbounded Claude bill.
-  if (t - allClients.start > 60_000) Object.assign(allClients, { start: t, n: 0 });
-  if (++allClients.n > GLOBAL_LIMIT) return true;
-  let ip = req.socket.remoteAddress || "?";
-  if (ip.includes(":") && !ip.startsWith("::ffff:")) ip = ip.split(":").slice(0, 4).join(":"); // IPv6: one /64 = one client
-  const h = hits.get(ip);
+  // Per-client limit first: a request refused here never touches the shared budget,
+  // so one flooding client can't use up everyone else's allowance.
+  const key = clientKey(req.socket.remoteAddress);
+  let h = hits.get(key);
   if (!h || t - h.start > 60_000) {
     // Drop only expired windows, never live ones, so flooding the table can't reset anyone's count.
     if (hits.size > 5000) for (const [k, v] of hits) if (t - v.start > 60_000) hits.delete(k);
-    hits.set(ip, { start: t, n: 1 });
-    return false;
+    h = { start: t, n: 0 };
+    hits.set(key, h);
   }
-  return ++h.n > RATE_LIMIT;
+  if (++h.n > RATE_LIMIT) return true;
+  // Then a cap across all clients, so many addresses can't add up to an unbounded Claude bill.
+  if (t - allClients.start > 60_000) Object.assign(allClients, { start: t, n: 0 });
+  return ++allClients.n > GLOBAL_LIMIT;
 }
 
 const server = http.createServer(async (req, res) => {
