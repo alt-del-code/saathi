@@ -66,6 +66,13 @@ Saathi can run its ears, voice and a small brain **on your own computer** with o
 | 🗣 Voice (text → speech) | Meta MMS-TTS (`facebook/mms-tts-kan`, `facebook/mms-tts-tam`) | ~150–290 MB each | Voices installed on the device, so Saathi speaks on any phone or laptop |
 | 🧠 Brain (gap-filler) | Gemma 3 1B via Ollama (`gemma3:1b`) | ~0.8 GB | Used **only** when the built-in rules didn't understand an answer, or a doctor's sentence isn't in the phrasebook |
 
+**Status: experimental.** Tested on 1 Dec 2026 with 9 demo-script lines recorded by macOS's Kannada and Tamil voices (`npm run test:local`):
+
+- 🗣 **Voice (MMS): works** for Kannada and Tamil.
+- 👂 **Ears (Whisper 4-bit): mixed.** Tamil was good (the dog bite was caught as an emergency; "fever, headache" was understood), but some Kannada lines came back empty and Saathi asked the patient to repeat. Answers took 2–15 s. Saathi never passes on repeated-word "hallucinations" or Kannada written in English letters; it asks again instead.
+- 🧠 **Brain (gemma3:1b): not recommended.** It added nothing over the rules, and in testing it mistranslated medical speech, so it is **never used for translation**. A larger local model (or Claude) is needed for free-form understanding.
+- For production-quality Indian-language speech, the plan is AI4Bharat IndicConformer / Bhashini (see the deck).
+
 **Safety:** emergencies and care plans never go to the small model; they stay on the rules (or Claude). Answers the small model gives are always read back to the patient for a yes, and a phone number or age that fails the rule checks is thrown away. If the voice service stops, the browser's own speech takes over.
 
 **Run it** (Apple Silicon Mac; needs Python 3.12, `ffmpeg`, [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com)):
