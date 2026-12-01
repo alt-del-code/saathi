@@ -15,7 +15,8 @@
 - A patient speaks in their own language (Tamil, Telugu, Kannada, Hindi, English, or a mix). Saathi registers them, flags emergencies, gives an OPD token, interprets with the doctor, and sends back the doctor-approved medicine plan as a voice note.
 - Built for busy government and charitable hospitals in Hosur and Bengaluru first.
 - Team "Doing AI": Billgill Immanuvel and Nithish Singh.
-- Working prototype: one web page with a WhatsApp-style patient phone on the left and the hospital console on the right. Code on public GitHub; runs with `docker compose up`.
+- Working prototype: a WhatsApp-style patient phone and the hospital console (front desk, doctor, admin views), with a 90-second guided demo built in. Starts with `docker compose up`, no API key needed.
+- Code: https://github.com/alt-del-code/saathi
 
 ---
 
@@ -105,7 +106,7 @@ Saathi covers the three moments where patients get stuck:
    - Intake stops, the patient is told in their language to go to Casualty now, and the hospital console shows a red alert.
    - We prefer a false alarm over a missed emergency.
 5. **OPD token card:** large token number, department, room, estimated wait and a QR code, also sent as a voice note.
-6. **After the consultation:** a voice note of the care plan plus a picture medicine card: morning / afternoon / night icons, before or after food tied to meals, number of days, and a simple description such as "the small white fever tablet".
+6. **After the consultation:** a voice note of the care plan plus a picture medicine card: morning / afternoon / night icons, before or after food tied to meals, number of days, and a simple description of what each medicine is for, such as "the fever and pain tablet".
 7. **Ask by voice:** answers come only from the approved plan; otherwise Saathi says "I will ask your doctor".
 
 ---
@@ -156,7 +157,8 @@ Saathi covers the three moments where patients get stuck:
 ## Slide 11 — What works today vs what comes next
 
 **Working in the prototype today (shown in our video and code)**
-- One web page: WhatsApp-style patient phone simulator plus hospital console.
+- One web page: WhatsApp-style patient phone simulator plus hospital console, with "View as" screens for the patient, front desk, doctor and admin.
+- A 90-second guided demo that plays both stories through the real app with English captions, so anyone can see it without a microphone.
 - Language tiles in 5 scripts; voice consent; spoken intake of up to 6 questions with confidence scores and read-back.
 - Emergency detection on every utterance with Casualty instruction and red console alert.
 - Department suggestion and OPD token card, read aloud.
