@@ -8,7 +8,7 @@
 ## Slide 1 — Saathi
 
 - **Speak once. Skip the queue. Leave with clarity.**
-- Voice-first OPD companion for Indian government hospitals.
+- A voice-first OPD companion for government hospitals across India, in every patient's own language.
 - India Runs on Voice · Healthcare access.
 - Team **Doing AI**: Billgill Immanuvel · Nithish Singh.
 - Visual: the working prototype (patient phone with OPD token card, hospital queue).
@@ -89,7 +89,7 @@
 
 ---
 
-## Slide 10 — Why it works for India: Built for patients digital fixes miss.
+## Slide 10 — Why it works for Bharat: Built for the Bharat digital fixes miss.
 
 - Code-mixed speech · WhatsApp-first users · Elderly patients · Low-literacy patients · Crowded government OPDs · Next: 22 Indian languages.
 - Bengaluru speaks 107 languages; Kannada is the mother tongue of only about 45%.
@@ -108,7 +108,7 @@
 
 ---
 
-## Slide 12 — Launch plan and our ask: One department. Four weeks. Then grow.
+## Slide 12 — Launch plan and our ask: One department. Four weeks. Then Bharat.
 
 - **Pilot:** one OPD department at Hosur GH or St. John's, beside the existing counter. Baseline week, then compare after 4 weeks. Then department by department.
 - **Success targets:** voice note to token in under 2 min · every emergency to Casualty within 60 s · arrival-to-consultation time halved · 80% explain back medicine timing (vs ~40%).
