@@ -267,13 +267,18 @@ export function parseDictation(dictation) {
     .split(/(?<=[.;!?])\s+|\bthen\b|\band also\b|\balso\b/i)
     .map((s) => s.replace(/[.;!?]+$/, "").trim())
     .filter(Boolean);
-  const plan = { diagnosis_en: "", medicines: [], tests: [], advice_en: [], follow_up_days: 0, follow_up_en: "" };
+  const plan = { diagnosis_en: "", medicines: [], tests: [], advice_en: [], warnings_en: [], follow_up_days: 0, follow_up_en: "" };
 
   for (const raw of sentences) {
     const s = raw.toLowerCase();
     const info = MED_INFO.find((m) => m.keys.some((k) => s.includes(k)));
     if (info || FORM_WORDS.test(s)) {
       plan.medicines.push(parseMedicine(raw, info));
+      continue;
+    }
+    // "If the fever goes above 102, come immediately" is a warning sign, not general advice.
+    if (/^(if|in case|warning|danger sign)/.test(s) && /\b(come|return|rush|hospital|casualty|immediately|at once|straight away)\b/.test(s)) {
+      plan.warnings_en.push(cap(raw));
       continue;
     }
     if (/\b(test|scan|x-ray|xray|cbc|urine|blood|ecg|ultrasound)\b/.test(s)) {
@@ -519,9 +524,13 @@ export function renderPlan(plan, lang, natives = {}) {
   if (tests_native.length) parts.push(L.tests(tests_native.join(", ")));
   const stop = (x) => (/[.!?।]$/.test(x.trim()) ? x.trim() : `${x.trim()}${lang === "hi" ? "।" : "."}`);
   if (advice_native.length) parts.push(`${L.adviceLabel}: ${[...new Set(advice_native)].map(stop).join(" ")}`);
+  // Warning signs: the doctor's own words (translated like advice), then the fixed safety line.
+  // The fixed line comes from a template, never from the AI, so it is always there and always the same.
+  const warnings_native = (plan.warnings_en || []).map((w, i) => plan.warnings_native?.[i] || nat(w) || (untranslated.push(w), w));
   if (plan.follow_up_days) parts.push(L.followUp(plan.follow_up_days));
+  warnings_native.forEach((w) => parts.push(stop(w)));
   parts.push(L.danger);
-  return { ...plan, diagnosis_native: diag, medicines, tests_native, advice_native: [...new Set(advice_native)], untranslated: lang === "en" ? [] : untranslated, voice_script_native: parts.join(" ") };
+  return { ...plan, warnings_en: plan.warnings_en || [], diagnosis_native: diag, medicines, tests_native, advice_native: [...new Set(advice_native)], warnings_native, warning_native: L.danger, untranslated: lang === "en" ? [] : untranslated, voice_script_native: parts.join(" ") };
 }
 
 // ---------- Grounded Q&A over the approved plan ----------
@@ -558,6 +567,13 @@ const PHRASES = [
   { en: "Is there any other problem?", keys: ["other problem", "anything else"], ta: "வேற ஏதாவது பிரச்சனை இருக்கா?", kn: "ಬೇರೆ ಏನಾದರೂ ತೊಂದರೆ ಇದೆಯಾ?", te: "ఇంకా ఏమైనా సమస్య ఉందా?", hi: "और कोई तकलीफ़ है?" },
 ];
 
+// Things patients report that aren't symptoms but matter to the doctor (dehydration, not eating).
+// Both a "what" word and a "how" word must be present: "ನೀರು" + "ಕಮ್ಮಿ" = drinking less water.
+const PATIENT_REPORTS = [
+  { en: "drinking less water", what: ["water", "தண்ணீர்", "தண்ணி", "ನೀರು", "నీళ్ళు", "నీరు", "पानी"], how: ["less", "little", "கம்மி", "குறைவா", "குறைவாக", "ಕಮ್ಮಿ", "ಕಡಿಮೆ", "తక్కువ", "कम"] },
+  { en: "eating less", what: ["eat", "food", "appetite", "சாப்பிட", "சாப்பாடு", "ಊಟ", "ತಿನ್ನ", "తిన", "భోజనం", "खाना", "भूख"], how: ["less", "not", "no ", "கம்மி", "குறைவா", "இல்லை", "ಕಮ್ಮಿ", "ಕಡಿಮೆ", "ಆಗ್ತಿಲ್ಲ", "తక్కువ", "లేదు", "कम", "नहीं"] },
+];
+
 export function phrasebookTranslate(text, from, to) {
   const t = norm(text);
   if (from === "en") {
@@ -589,9 +605,10 @@ export function phrasebookTranslate(text, from, to) {
     const neg = Boolean(hasAny(after, NEG.filter((n) => !LATIN.test(n)))) || /\b(no|not|without)\s*$/.test(before);
     return neg ? `no ${s.en}` : s.en;
   });
+  const reports = PATIENT_REPORTS.filter((r) => hasAny(lower, r.what) && hasAny(lower, r.how)).map((r) => r.en);
   const dur = extractDuration(text);
   const em = detectEmergency(text);
-  const bits = [em.flag ? `EMERGENCY: ${em.reason_en.toLowerCase()}` : "", ...found, dur].filter(Boolean);
+  const bits = [em.flag ? `EMERGENCY: ${em.reason_en.toLowerCase()}` : "", ...found, ...reports, dur].filter(Boolean);
   const yn = detectYesNo(text);
   if (!bits.length && yn !== null) bits.push(yn ? "Yes" : "No");
   return { text: bits.length ? `Key words: ${bits.join(", ")}` : `(original) ${text}`, back_translation: text, matched: bits.length > 0 };

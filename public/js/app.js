@@ -1,7 +1,8 @@
 // Saathi front end: the patient phone (left) and the hospital console (right) on one page.
 // The patient only ever speaks; every reply is a voice note in their language.
-import { LANGS, S, SAMPLES, DOCTOR_SAMPLES, fill } from "./i18n.js";
+import { LANGS, S, SAMPLES, DOCTOR_SAMPLES, DELETE_WORDS, fill } from "./i18n.js";
 import { listen, stopListening, canListen, isBrave, speak, stopSpeaking, voiceFor } from "./speech.js";
+import { DEPARTMENTS, DOCTORS, seedQueue, seedCounters } from "./seed.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -21,14 +22,38 @@ const state = {
   listening: null, // "patient" | "doctor" | "dictation"
   selectedId: null,
   warnedVoices: new Set(),
+  deskDept: "General Medicine", // which department's line the front desk is looking at
+  view: "desk", // desk | admin
+  announced: {}, // queue-position updates already spoken to the live patient: { 5: true, 2: true }
+  announceLater: false, // a queue update arrived while Saathi was talking; speak it when free
 };
-const counters = { GM: 27, EM: 3 };
-const queue = [
-  { id: "s1", seeded: true, token: "GM-024", name: "Ravi Kumar", age: 34, lang: "te", status: "consult", dept: "General Medicine", summary: "34 M, cough and fever for 5 days. No known allergies." },
-  { id: "s2", seeded: true, token: "GM-025", name: "Fathima Begum", age: 58, lang: "hi", status: "vitals", dept: "General Medicine", summary: "58 F, known BP patient, headache for 2 days. Sent for BP check." },
-  { id: "s3", seeded: true, token: "GM-026", name: "Selvi R", age: 41, lang: "ta", status: "waiting", dept: "General Medicine", summary: "41 F, right knee pain for 2 weeks. No known allergies." },
-];
+const queue = seedQueue();
+const counters = seedCounters(queue);
+let nextOrder = queue.length;
 let patient = null; // the live patient on the phone
+
+// ---------------- Queue order ----------------
+// Who goes in next, within one department. Only "waiting" patients are in line:
+// "vitals" patients are at the nursing station, "consult" ones are with the doctor.
+//
+// p.prio is set only when the front desk taps Priority ("elderly" | "pregnant" | null).
+// p.order is arrival order (lower = came earlier).
+function compareInLine(a, b) {
+  const pa = a.prio ? 0 : 1;
+  const pb = b.prio ? 0 : 1;
+  if (pa !== pb) return pa - pb; // priority patients first...
+  return a.order - b.order; // ...then first come, first served
+}
+
+const inLine = (dept) => queue.filter((p) => p.dept === dept && p.status === "waiting").sort(compareInLine);
+const aheadOf = (p) => {
+  const line = inLine(p.dept);
+  const i = line.indexOf(p);
+  return i < 0 ? null : i;
+};
+// Suggest priority (the desk still decides): 60+ or pregnant. Never applied automatically,
+// because moving someone mid-queue is a staff call, not the AI's.
+const prioSuggestion = (p) => (p.prio ? null : /pregnan/i.test(`${p.summary || ""} ${p.english?.problem || ""}`) ? "pregnant" : Number(p.age) >= 60 ? "elderly" : null);
 
 // ---------------- API ----------------
 async function api(path, body) {
@@ -89,17 +114,36 @@ function addNode(html, dir = "in") {
 }
 
 /** Saathi speaks: a voice-note bubble with the words under it. Resolves after speaking. */
-async function say(text, { label = "", speakIt = true, lang = state.lang || "en" } = {}) {
+async function say(text, { label = "", speakIt = true, lang = state.lang || "en", english = "" } = {}) {
   const secs = Math.max(2, Math.round(text.length / 14));
   const el = addNode(
     `<div class="bubble">
       ${label ? `<div class="label">${esc(label)}</div>` : ""}
       <div class="voice"><button class="play" type="button" aria-label="Play">${PLAY}</button><div class="wave">${wave(26, text.length % 7 + 1)}</div><span class="dur">0:${String(secs).padStart(2, "0")}</span></div>
       <div class="transcript">${esc(text)}</div>
+      ${english ? `<div class="re-say"><button type="button" data-re="slow">🐢 ${esc(S[lang].ui.slower)}</button><button type="button" data-re="simple" ${state.mode === "claude" ? "" : 'disabled title="Needs Claude (add an API key): the built-in phrases are already as simple as they get."'}>💬 ${esc(S[lang].ui.simpler)}</button></div>` : ""}
       <div class="meta">${now()}</div>
     </div>`,
   );
   const v = $(".voice", el);
+  // The patient can hear the doctor's words again, slower, or re-said in simpler words.
+  $('[data-re="slow"]', el)?.addEventListener("click", async () => {
+    v.classList.add("playing");
+    await speak(text, langInfo(lang).speech, { rate: 0.68 });
+    v.classList.remove("playing");
+  });
+  $('[data-re="simple"]', el)?.addEventListener("click", async (e) => {
+    if (state.busy) return;
+    e.currentTarget.disabled = true;
+    try {
+      const r = await api("/api/translate", { text: english, from: "en", to: lang, simple: true });
+      patient?.log.push({ who: "doctor", main: english, sub: r.text, back: `Simpler wording, asked for by the patient. Back-translation: ${r.back_translation}` });
+      render();
+      await say(r.text, { label: `${S[lang].doctorSays} · ${S[lang].ui.simpler}`, lang });
+    } catch (err) {
+      toast(err.message);
+    }
+  });
   const play = async () => {
     v.classList.add("playing");
     const r = await speak(text, langInfo(lang).speech);
@@ -283,6 +327,7 @@ async function handleUtterance(text) {
     return setMic("idle");
   }
   addPatientBubble(text);
+  if (isDeleteRequest(text)) return deleteMyData();
   state.busy = true;
   setMic("busy");
   try {
@@ -298,7 +343,51 @@ async function handleUtterance(text) {
     state.busy = false;
     if (!["declined", "emergency"].includes(state.step)) setMic(state.step === "waiting" ? "idle" : "invite");
     render();
+    if (state.announceLater) setTimeout(announceQueue, 300);
   }
+}
+
+// ---------------- Patient rights: erase my data, reach a human ----------------
+// Only a short command counts ("delete", "ಡಿಲೀಟ್ ಮಾಡಿ"), so a long sentence that happens to contain
+// the word still goes through the normal flow, where the emergency check runs first.
+function isDeleteRequest(text) {
+  const t = text.toLowerCase();
+  return t.split(/\s+/).length <= 5 && DELETE_WORDS.some((w) => t.includes(w));
+}
+
+async function deleteMyData() {
+  stopSpeaking();
+  const lang = state.lang;
+  const token = patient?.token;
+  // Remove every trace kept on this page: queue row, answers, transcripts, plan, alerts, chat.
+  const i = queue.indexOf(patient);
+  if (i >= 0) queue.splice(i, 1);
+  document.querySelectorAll(`#alerts [data-pid="live"]`).forEach((el) => el.remove());
+  patient = null;
+  Object.assign(state, { step: "deleted", pending: null, selectedId: null, retries: {}, announced: {} });
+  chat.innerHTML = "";
+  $("#detail").innerHTML = EMPTY_DETAIL;
+  render();
+  toast(`Patient ${token && token !== "…" ? token + " " : ""}asked to delete their data. Their record was erased from this console.`, 6000);
+  setMic("off");
+  await say(S[lang].deleted, { lang });
+  setMic("off");
+}
+
+async function askForStaff() {
+  if (!state.lang || state.step === "deleted") return;
+  stopSpeaking();
+  const el = document.createElement("div");
+  el.className = "alert staff";
+  el.dataset.pid = "live";
+  el.innerHTML = `<div class="siren">🙋</div><div><h3>Patient asks for a staff member</h3><p class="en">${esc(patient?.name || "New patient")} · token ${esc(patient?.token || "—")} · ${esc(langInfo(state.lang).english)} speaker · ${now()}</p></div><button class="btn btn-outline btn-sm" type="button">On my way</button>`;
+  $("#alerts").prepend(el);
+  $("button", el).addEventListener("click", (e) => {
+    el.classList.add("acked");
+    e.target.textContent = "Helping";
+    e.target.disabled = true;
+  });
+  await say(L().staff);
 }
 
 function bumpRetry(field) {
@@ -414,6 +503,9 @@ async function finishIntake() {
   counters[prefix] = (counters[prefix] || 10) + 1;
   patient.token = `${prefix}-${String(counters[prefix] - 1).padStart(3, "0")}`;
   patient.isNew = true;
+  patient.arrivedAt = Date.now();
+  patient.order = nextOrder++;
+  state.deskDept = patient.dept; // the desk follows the new patient's department
   state.step = "waiting";
   render();
   addTokenCard(patient);
@@ -443,6 +535,7 @@ function addTokenCard(p) {
     `<div class="token-card">
       <div class="token-top"><div><small>OPD ${esc(ui.token)}</small><div class="num">${esc(p.token)}</div></div><div class="hosp">Govt. Hospital, Hosur · ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</div></div>
       <div class="token-body"><div><div class="dept">${esc(p.dept)}</div><div class="room">${esc(p.room)}</div><div class="wait">⏱ ${esc(ui.wait)} ~${esc(p.wait)} ${esc(ui.mins)}</div></div>${qrSvg(p.token)}</div>
+      <div class="token-foot">🔒 ${esc(ui.privacy)}</div>
     </div>`,
   );
 }
@@ -471,6 +564,7 @@ async function triggerEmergency(reason, text) {
 async function addAlert(p) {
   const el = document.createElement("div");
   el.className = "alert";
+  if (p.live) el.dataset.pid = "live";
   el.innerHTML = `
     <div class="siren"><svg viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4M12 17h.01" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></div>
     <div>
@@ -508,15 +602,80 @@ async function doctorTurn(fn) {
     toast(`Something went wrong: ${err.message}`);
   } finally {
     state.busy = false;
-    if (!["declined", "emergency"].includes(state.step)) setMic(["waiting", "done"].includes(state.step) ? "idle" : "invite");
+    if (!["declined", "emergency", "deleted"].includes(state.step)) setMic(["waiting", "done"].includes(state.step) ? "idle" : "invite");
     render();
+    if (state.announceLater) setTimeout(announceQueue, 300);
   }
 }
+
+// ---------------- Front desk ----------------
+// Queue updates for the Saathi patient: spoken once at 5 ahead and once at 2 ahead, and only
+// because the desk moved the line (never on a timer), so a voice note never talks over another.
+function announceQueue() {
+  state.announceLater = false;
+  const p = patient;
+  if (!p || state.step !== "waiting" || p.status !== "waiting") return;
+  const n = aheadOf(p);
+  if (n == null) return;
+  const key = n <= 2 && !state.announced[2] ? "ahead2" : n <= 5 && !state.announced[5] ? "ahead5" : null;
+  if (!key) return;
+  if (state.busy) return void (state.announceLater = true);
+  doctorTurn(async () => {
+    state.announced[5] = true;
+    if (key === "ahead2") state.announced[2] = true;
+    await say(fill(L()[key], { n, room: p.room }));
+  });
+}
+
+function callNext() {
+  const dept = state.deskDept;
+  const line = inLine(dept);
+  if (!line.length) return toast(`No one is waiting in ${dept}.`);
+  const withDoctor = queue.filter((p) => p.dept === dept && p.status === "consult");
+  if (withDoctor.some((p) => p.live)) return toast("The doctor is still with the Saathi patient. Approve their care plan first.");
+  withDoctor.forEach((p) => (p.status = "done")); // the doctor has finished with them
+  const next = line[0];
+  if (next.live) {
+    state.selectedId = next.id;
+    return seeNow(); // "your turn": Saathi calls her in her language
+  }
+  next.status = "consult";
+  next.calledAt = Date.now();
+  render();
+  toast(`Called ${next.token} · ${next.name} to ${deptInfo(dept).room}.`);
+  announceQueue();
+}
+
+function markNoShow(p) {
+  p.status = "noshow";
+  render();
+  toast(`${p.token} · ${p.name} marked as no-show.`);
+  announceQueue();
+}
+
+function togglePriority(p) {
+  p.prio = p.prio ? null : prioSuggestion(p) || "staff";
+  render();
+  announceQueue();
+}
+
+function addWalkIn({ name, age, lang }) {
+  const d = deptInfo(state.deskDept);
+  counters[d.prefix] = counters[d.prefix] || 1;
+  const token = `${d.prefix}-${String(counters[d.prefix]++).padStart(3, "0")}`;
+  const p = { id: `w-${token}`, seeded: true, walkin: true, token, name, age, lang, status: "waiting", dept: d.name, summary: "Walk-in, registered at the counter by staff.", order: nextOrder++, arrivedAt: Date.now(), calledAt: null, prio: null };
+  queue.push(p);
+  render();
+  toast(`Walk-in ${token} · ${name} added to ${d.name}.`);
+}
+
+const deptInfo = (name) => DEPARTMENTS.find((d) => d.name === name) || DEPARTMENTS[0];
 
 const seeNow = () =>
   doctorTurn(async () => {
     if (!patient || patient.status === "consult") return;
     patient.status = "consult";
+    patient.calledAt = Date.now();
     state.step = "consult";
     render();
     await say(fill(L().calling, { token: patient.token, room: patient.room }));
@@ -567,7 +726,7 @@ async function doctorSpeaksNow(text) {
   entry.sub = out;
   entry.back = back;
   render();
-  await say(out, { label: L().doctorSays });
+  await say(out, { label: L().doctorSays, english: text });
 }
 
 async function patientToDoctor(text) {
@@ -777,12 +936,18 @@ function addMedCard(plan) {
     plan.tests?.length ? `<div class="mc-row"><div class="mc-purpose"><b>${esc(ui.tests)}:</b> ${esc((plan.tests_native || plan.tests).join(", "))}</div></div>` : "",
     plan.advice_native?.length ? `<div class="mc-row"><div class="mc-purpose">${plan.advice_native.map((a) => `✓ ${esc(a)}`).join("<br>")}</div></div>` : "",
     plan.follow_up_days ? `<div class="mc-row"><div class="mc-purpose"><b>${esc(ui.followUp)}:</b> ${esc(fill(ui.days, { n: plan.follow_up_days }))}</div></div>` : "",
+    plan.warning_native || plan.warnings_native?.length ? `<div class="mc-row mc-warn"><div class="mc-purpose"><b>⚠ ${esc(ui.warning)}:</b> ${[...(plan.warnings_native || []), plan.warning_native].filter(Boolean).map(esc).join(" ")}</div></div>` : "",
   ].join("");
   addNode(`<div class="med-card"><div class="mc-top"><small>${esc(ui.plan)}</small><b>${esc(plan.diagnosis_native || plan.diagnosis_en)}</b></div>${rows}${extra}</div>`);
 }
 
 async function askAboutPlan(text) {
   const res = await api("/api/ask", { question: text, lang: state.lang, plan: patient.approvedPlan });
+  if (!res.grounded) {
+    // Not in the approved plan: Saathi says "please ask your doctor" and the question waits here.
+    if (!res.english) res.english = await api("/api/translate", { text, from: state.lang, to: "en" }).then((t) => t.text).catch(() => "");
+    (patient.questions ||= []).push({ native: text, english: res.english, at: now() });
+  }
   patient.log.push({ who: "patient", main: res.grounded ? `Asked about the plan (answered from approved plan)` : `Question for doctor: ${res.english || text}`, sub: text, back: res.grounded ? `Saathi: ${res.answer_native}` : "Not in the approved plan, so it was routed to the doctor." });
   render();
   if (res.emergency) {
@@ -793,30 +958,97 @@ async function askAboutPlan(text) {
 }
 
 // ---------------- Console rendering ----------------
-const STATUS_TEXT = { intake: "Speaking now", waiting: "Waiting", vitals: "Vitals check", consult: "With doctor", done: "Plan sent", emergency: "Casualty", declined: "Went to counter" };
+const STATUS_TEXT = { intake: "Speaking now", waiting: "Waiting", vitals: "Vitals check", consult: "With doctor", done: "Plan sent", emergency: "Casualty", declined: "Went to counter", noshow: "No-show" };
+
+const RANK = { intake: 0, emergency: 1, consult: 2, vitals: 3, waiting: 4, done: 6, noshow: 7, declined: 8 };
+
+function visibleQueue() {
+  const line = inLine(state.deskDept);
+  return queue
+    .filter((p) => p.dept === state.deskDept || p.status === "intake" || p.status === "emergency" || (p.live && !p.dept))
+    .sort((a, b) => RANK[a.status] - RANK[b.status] || (a.status === "waiting" ? line.indexOf(a) - line.indexOf(b) : a.order - b.order));
+}
 
 function renderQueue() {
   const list = $("#queueList");
-  $("#queueCount").textContent = queue.length;
-  list.innerHTML = queue
-    .map(
-      (p) => `<li class="q-item ${p.id === state.selectedId ? "selected" : ""} ${p.status === "emergency" ? "emergency" : ""} ${p.status === "intake" ? "live" : ""} ${p.isNew ? "new" : ""}" data-id="${p.id}">
-        <span class="q-token">${esc(p.token)}</span>
+  const rows = visibleQueue();
+  const line = inLine(state.deskDept);
+  $("#queueCount").textContent = line.length;
+  $("#queueCount").title = `${line.length} waiting in ${state.deskDept}`;
+  list.innerHTML = rows
+    .map((p) => {
+      const pos = p.status === "waiting" ? line.indexOf(p) + 1 : 0;
+      const sug = p.status === "waiting" ? prioSuggestion(p) : null;
+      const q = p.questions?.length ? `<span class="q-badge" title="Questions for the doctor">❓${p.questions.length}</span>` : "";
+      return `<li class="q-item ${p.id === state.selectedId ? "selected" : ""} ${p.status === "emergency" ? "emergency" : ""} ${p.status === "intake" ? "live" : ""} ${["done", "noshow", "declined"].includes(p.status) ? "past" : ""} ${p.isNew ? "new" : ""}" data-id="${p.id}">
+        <span class="q-token">${esc(p.token)}${pos ? `<small>#${pos}</small>` : ""}</span>
         <span>
-          <span class="q-name">${esc(p.name)}${p.age ? `, ${esc(p.age)}` : ""} <span class="lang-badge">${esc(p.lang.toUpperCase())}</span></span>
+          <span class="q-name">${esc(p.name)}${p.age ? `, ${esc(p.age)}` : ""} <span class="lang-badge">${esc(p.lang.toUpperCase())}</span>${p.live ? ' <span class="lang-badge saathi">Saathi</span>' : ""}${p.walkin ? ' <span class="lang-badge">Walk-in</span>' : ""}${q}</span>
           <span class="q-sub">${esc(p.live ? p.english?.problem || p.dept || "Registering by voice…" : p.summary)}</span>
-          <span class="status ${p.status}">${STATUS_TEXT[p.status] || p.status}</span>
+          <span class="q-foot"><span class="status ${p.status}">${STATUS_TEXT[p.status] || p.status}</span>${p.prio ? `<span class="prio on">★ ${esc(p.prio === "staff" ? "priority" : p.prio)}</span>` : ""}${sug ? `<span class="prio hint">${sug === "pregnant" ? "pregnant" : "60+"}: priority?</span>` : ""}
+            ${p.status === "waiting" ? `<span class="q-acts"><button type="button" data-act="prio" title="${p.prio ? "Remove priority" : "Give priority (elderly, pregnant, disabled)"}">${p.prio ? "☆ Unprioritise" : "★ Priority"}</button>${p.live ? "" : `<button type="button" data-act="noshow">No-show</button>`}</span>` : ""}
+          </span>
         </span>
-      </li>`,
-    )
+      </li>`;
+    })
     .join("");
   queue.forEach((p) => (p.isNew = false));
-  list.querySelectorAll(".q-item").forEach((li) =>
-    li.addEventListener("click", () => {
+  list.querySelectorAll(".q-item").forEach((li) => {
+    const p = queue.find((x) => x.id === li.dataset.id);
+    li.addEventListener("click", (e) => {
+      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (act === "prio") return togglePriority(p);
+      if (act === "noshow") return markNoShow(p);
       state.selectedId = li.dataset.id;
       render();
-    }),
-  );
+    });
+  });
+}
+
+// ---------------- Admin: today at a glance ----------------
+const mins = (ms) => Math.round(ms / 60_000);
+
+function renderAdmin() {
+  const box = $("#admin");
+  const t = Date.now();
+  const rows = DEPARTMENTS.map((d) => {
+    const ps = queue.filter((p) => p.dept === d.name);
+    const seen = ps.filter((p) => p.calledAt && p.arrivedAt);
+    const avg = seen.length ? Math.round(seen.reduce((a, p) => a + mins(p.calledAt - p.arrivedAt), 0) / seen.length) : null;
+    const waiting = ps.filter((p) => p.status === "waiting");
+    const longest = waiting.length ? Math.max(...waiting.map((p) => mins(t - p.arrivedAt))) : null;
+    const viaSaathi = ps.filter((p) => p.live).length;
+    return { d, total: ps.length, waiting: waiting.length, seen: seen.length, avg, longest, noshow: ps.filter((p) => p.status === "noshow").length, viaSaathi, doctors: DOCTORS.filter((x) => x.dept === d.name).map((x) => x.name) };
+  });
+  const em = queue.filter((p) => p.status === "emergency").length;
+  const all = rows.reduce((a, r) => a + r.total, 0);
+  const seenAll = rows.filter((r) => r.avg != null);
+  const avgAll = seenAll.length ? Math.round(seenAll.reduce((a, r) => a + r.avg * r.seen, 0) / seenAll.reduce((a, r) => a + r.seen, 0)) : "—";
+  const maxTotal = Math.max(...rows.map((r) => r.total), 1);
+  box.innerHTML = `
+    <div class="admin-tiles">
+      <div class="tile"><small>Patients today</small><b>${all}</b></div>
+      <div class="tile"><small>Waiting now</small><b>${rows.reduce((a, r) => a + r.waiting, 0)}</b></div>
+      <div class="tile"><small>Average wait to see a doctor</small><b>${avgAll}<span> min</span></b></div>
+      <div class="tile ${em ? "danger" : ""}"><small>Sent to Casualty</small><b>${em}</b></div>
+    </div>
+    <table class="admin-table">
+      <thead><tr><th>Department</th><th>Patients</th><th>Waiting</th><th>Avg wait</th><th>Longest waiting</th><th>No-shows</th><th>Doctors</th></tr></thead>
+      <tbody>${rows
+        .map(
+          (r) => `<tr>
+          <td><b>${esc(r.d.name)}</b><div class="hint">${esc(r.d.room)}</div></td>
+          <td><div class="bar"><i style="width:${Math.round((r.total / maxTotal) * 100)}%"></i><span>${r.total}${r.viaSaathi ? ` · ${r.viaSaathi} via Saathi` : ""}</span></div></td>
+          <td>${r.waiting}</td>
+          <td>${r.avg == null ? "—" : `${r.avg} min`}</td>
+          <td>${r.longest == null ? "—" : `${r.longest} min`}</td>
+          <td>${r.noshow || "—"}</td>
+          <td class="hint">${esc(r.doctors.join(", "))}</td>
+        </tr>`,
+        )
+        .join("")}</tbody>
+    </table>
+    <p class="hint">Average wait = arrival to being called in, for patients already seen today. Prototype data: today's seeded queue plus everything done on this page.</p>`;
 }
 
 function renderDetail() {
@@ -868,6 +1100,8 @@ function liveDetail(p) {
       <table class="intake-table"><thead><tr><th>Field</th><th>Answer (English)</th><th>What the patient said</th></tr></thead><tbody>${rows}</tbody></table>
     </details>`}`;
 
+  if (p.questions?.length)
+    html += `<div class="panel questions"><div class="section-title">Questions for the doctor · not in the approved plan</div>${p.questions.map((q) => `<div class="log-item patient"><span class="who">${esc(q.at)}</span><div><div class="main">${esc(q.english || "(translation unavailable)")}</div><div class="sub">${esc(q.native)}</div></div></div>`).join("")}<p class="hint">Saathi told the patient it will ask you. Reply through the interpreter, or update the plan.</p></div>`;
   if (!em && ["consult", "done"].includes(p.status)) html += consultPanel(p) + planPanel(p);
   else if (!em && ["waiting", "vitals"].includes(p.status)) html += `<div class="panel locked"><div class="section-title">Consultation</div><p class="hint">Call the patient in with <b>See now</b> to open the two-way interpreter and the voice care plan.</p></div>`;
   return html + "</div>";
@@ -916,7 +1150,7 @@ function planPanel(p) {
       <table class="plan-table" style="margin-top:10px"><thead><tr><th>Medicine</th><th>M · A · N</th><th>Food</th><th>Days</th><th>Doctor said</th></tr></thead><tbody>
       ${plan.medicines.map((m) => `<tr><td><b>${esc(m.name)}</b><div class="hint">${esc(m.purpose_native)}</div></td><td><div class="slots"><span class="slot ${m.morning ? "on" : ""}">M</span><span class="slot ${m.afternoon ? "on" : ""}">A</span><span class="slot ${m.night ? "on" : ""}">N</span></div></td><td>${esc(m.food)}</td><td>${m.days || "—"}</td><td class="${/^CHECK/.test(m.note_en) ? "note-check" : "hint"}">${esc(m.note_en)}</td></tr>`).join("") || `<tr><td colspan="5" class="hint">No medicines recognised. Edit the dictation and try again.</td></tr>`}
       </tbody></table>
-      <p class="hint" style="margin-top:8px"><b>Diagnosis:</b> ${esc(plan.diagnosis_en)}${plan.tests?.length ? ` · <b>Tests:</b> ${esc(plan.tests.join(", "))}` : ""}${plan.follow_up_days ? ` · <b>Review:</b> ${plan.follow_up_days} days` : ""}${plan.advice_en?.length ? ` · <b>Advice:</b> ${esc(plan.advice_en.join("; "))}` : ""} · <span>${{ claude: "Structured by Claude", "demo-fallback": "Structured by rules (Claude unavailable)" }[plan.source] || "Structured by demo rules"}</span></p>
+      <p class="hint" style="margin-top:8px"><b>Diagnosis:</b> ${esc(plan.diagnosis_en)}${plan.tests?.length ? ` · <b>Tests:</b> ${esc(plan.tests.join(", "))}` : ""}${plan.follow_up_days ? ` · <b>Review:</b> ${plan.follow_up_days} days` : ""}${plan.advice_en?.length ? ` · <b>Advice:</b> ${esc(plan.advice_en.join("; "))}` : ""}${plan.warnings_en?.length ? ` · <b>Warning signs:</b> ${esc(plan.warnings_en.join("; "))}` : ""} · <span>${{ claude: "Structured by Claude", "demo-fallback": "Structured by rules (Claude unavailable)" }[plan.source] || "Structured by demo rules"}</span></p>
       <div class="patient-preview"><small>The patient will hear (${esc(langInfo(p.lang).english)})</small>${esc(plan.voice_script_native)}</div>
       ${plan.untranslated?.length ? `<div class="summary" style="margin-top:10px;background:var(--marigold-soft);border-color:#f4d6a6"><p><b>Still in English:</b> ${esc(plan.untranslated.join(" · "))}</p><p class="hint">${device.status === "downloading" ? "The on-device translator is still downloading. Wait a moment and press Structure plan again." : "Reword it using the common phrases (rest, water, food, eyes…), or add an API key for full translation."}</p></div>` : ""}
       <p class="hint" style="margin-top:8px">Speech-to-text can mishear medicine names. Check the text above, edit it if needed, and press <b>Structure plan</b> again.</p>
@@ -970,6 +1204,11 @@ function renderJourney() {
 }
 
 function render() {
+  $("#deskView").hidden = state.view !== "desk";
+  $("#admin").hidden = state.view !== "admin";
+  document.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === state.view));
+  $("#deskDept").value = state.deskDept;
+  if (state.view === "admin") renderAdmin();
   renderQueue();
   // Don't rebuild the detail panel while the doctor is typing in it.
   const typing = document.activeElement && document.activeElement.id === "dictation" && state.listening !== "dictation";
@@ -978,6 +1217,36 @@ function render() {
 }
 
 // ---------------- Boot ----------------
+const EMPTY_DETAIL = $("#detail").innerHTML;
+$("#deskDept").innerHTML = DEPARTMENTS.map((d) => `<option>${esc(d.name)}</option>`).join("");
+$("#deskDept").addEventListener("change", (e) => {
+  state.deskDept = e.target.value;
+  render();
+});
+$("#callNextBtn").addEventListener("click", () => (ensureDevice(), callNext()));
+$("#walkInBtn").addEventListener("click", () => {
+  const f = $("#walkInForm");
+  f.hidden = !f.hidden;
+  if (!f.hidden) $("#wiName").focus();
+});
+$("#wiLang").innerHTML = LANGS.map((l) => `<option value="${l.code}">${l.english}</option>`).join("");
+$("#walkInForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("#wiName").value.trim();
+  if (!name) return;
+  addWalkIn({ name, age: $("#wiAge").value.trim(), lang: $("#wiLang").value });
+  e.target.reset();
+  e.target.hidden = true;
+});
+document.querySelectorAll("[data-view]").forEach((b) =>
+  b.addEventListener("click", () => {
+    state.view = b.dataset.view;
+    render();
+  }),
+);
+$("#staffBtn").addEventListener("click", askForStaff);
+setInterval(() => state.view === "admin" && renderAdmin(), 30_000);
+
 $("#resetBtn").addEventListener("click", () => {
   stopSpeaking();
   stopListening();

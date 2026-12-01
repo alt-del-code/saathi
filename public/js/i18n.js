@@ -33,7 +33,11 @@ export const S = {
     planReady: "டாக்டர் உங்கள் மருந்து விவரங்களை அனுப்பியுள்ளார்.",
     askHint: "மருந்து பற்றி சந்தேகம் இருந்தால் மைக்கை அழுத்திக் கேளுங்கள்.",
     waiting: "உங்கள் முறை வரும்போது நான் அழைக்கிறேன். உட்கார்ந்திருங்கள்.",
-    ui: { tap: "பேச அழுத்தவும்", listening: "கேட்கிறேன்… முடிந்ததும் அழுத்தவும்", thinking: "புரிந்துகொள்கிறேன்…", token: "டோக்கன்", wait: "காத்திருப்பு", mins: "நிமி", morning: "காலை", afternoon: "மதியம்", night: "இரவு", after: "சாப்பாட்டுக்குப் பின்", before: "சாப்பாட்டுக்கு முன்", any: "எப்போது வேண்டுமானாலும்", days: "{n} நாள்", tests: "பரிசோதனை", followUp: "மீண்டும் வர வேண்டியது", plan: "டாக்டர் அனுமதித்த மருந்து அட்டை", casualty: "அவசர சிகிச்சை · தரைத்தளம்" },
+    ahead5: "உங்களுக்கு முன்னால் இன்னும் {n} பேர் இருக்கிறார்கள். {room} அருகில் வந்து உட்காருங்கள்.",
+    ahead2: "இன்னும் {n} பேர் தான். தயாராக இருங்கள், {room} அருகில் இருங்கள்.",
+    staff: "ஊழியர் ஒருவர் உங்களுக்கு உதவ வருகிறார். நுழைவாயில் அருகே உள்ள உதவி மையத்திற்கும் செல்லலாம்.",
+    deleted: "உங்கள் விவரங்கள் அனைத்தும் அழிக்கப்பட்டன. நன்றி.",
+    ui: { tap: "பேச அழுத்தவும்", listening: "கேட்கிறேன்… முடிந்ததும் அழுத்தவும்", thinking: "புரிந்துகொள்கிறேன்…", token: "டோக்கன்", wait: "காத்திருப்பு", mins: "நிமி", morning: "காலை", afternoon: "மதியம்", night: "இரவு", after: "சாப்பாட்டுக்குப் பின்", before: "சாப்பாட்டுக்கு முன்", any: "எப்போது வேண்டுமானாலும்", days: "{n} நாள்", tests: "பரிசோதனை", followUp: "மீண்டும் வர வேண்டியது", plan: "டாக்டர் அனுமதித்த மருந்து அட்டை", casualty: "அவசர சிகிச்சை · தரைத்தளம்", slower: "மெதுவாக", simpler: "எளிமையாக", staff: "ஊழியரிடம் பேச", warning: "எச்சரிக்கை", privacy: "'டெலீட்' என்று சொன்னால் உங்கள் விவரங்கள் அழிக்கப்படும்." },
   },
   kn: {
     consent: "ನಮಸ್ಕಾರ! ನಾನು ಸಾಥಿ, ಹೊಸೂರು ಸರ್ಕಾರಿ ಆಸ್ಪತ್ರೆಯಿಂದ. ಸಾಲಿನಲ್ಲಿ ನಿಲ್ಲದೆ ಡಾಕ್ಟರ್ ಅನ್ನು ನೋಡಲು ಕೆಲವು ಚಿಕ್ಕ ಪ್ರಶ್ನೆಗಳನ್ನು ಕೇಳುತ್ತೇನೆ. ನಿಮ್ಮ ವಿವರಗಳನ್ನು ಉಳಿಸಲೇ?",
@@ -58,7 +62,11 @@ export const S = {
     planReady: "ಡಾಕ್ಟರ್ ನಿಮ್ಮ ಔಷಧಿ ವಿವರ ಕಳುಹಿಸಿದ್ದಾರೆ.",
     askHint: "ಔಷಧಿ ಬಗ್ಗೆ ಸಂಶಯ ಇದ್ದರೆ ಮೈಕ್ ಒತ್ತಿ ಕೇಳಿ.",
     waiting: "ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ನಾನು ಕರೆಯುತ್ತೇನೆ. ಕುಳಿತುಕೊಳ್ಳಿ.",
-    ui: { tap: "ಮಾತನಾಡಲು ಒತ್ತಿ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ… ಮುಗಿದ ಮೇಲೆ ಒತ್ತಿ", thinking: "ಅರ್ಥ ಮಾಡಿಕೊಳ್ಳುತ್ತಿದ್ದೇನೆ…", token: "ಟೋಕನ್", wait: "ಕಾಯುವ ಸಮಯ", mins: "ನಿಮಿಷ", morning: "ಬೆಳಿಗ್ಗೆ", afternoon: "ಮಧ್ಯಾಹ್ನ", night: "ರಾತ್ರಿ", after: "ಊಟದ ನಂತರ", before: "ಊಟದ ಮೊದಲು", any: "ಯಾವಾಗ ಬೇಕಾದರೂ", days: "{n} ದಿನ", tests: "ಪರೀಕ್ಷೆ", followUp: "ಮತ್ತೆ ಬರಬೇಕಾದ ದಿನ", plan: "ಡಾಕ್ಟರ್ ಒಪ್ಪಿದ ಔಷಧಿ ಕಾರ್ಡ್", casualty: "ತುರ್ತು ಚಿಕಿತ್ಸೆ · ನೆಲಮಹಡಿ" },
+    ahead5: "ನಿಮ್ಮ ಮುಂದೆ ಇನ್ನೂ {n} ಜನ ಇದ್ದಾರೆ. {room} ಹತ್ತಿರ ಬಂದು ಕುಳಿತುಕೊಳ್ಳಿ.",
+    ahead2: "ಇನ್ನು {n} ಜನ ಮಾತ್ರ. ಸಿದ್ಧರಾಗಿರಿ, {room} ಹತ್ತಿರ ಇರಿ.",
+    staff: "ಸಿಬ್ಬಂದಿಯೊಬ್ಬರು ನಿಮಗೆ ಸಹಾಯ ಮಾಡಲು ಬರುತ್ತಿದ್ದಾರೆ. ಪ್ರವೇಶದ್ವಾರದ ಬಳಿಯ ಸಹಾಯ ಕೇಂದ್ರಕ್ಕೂ ಹೋಗಬಹುದು.",
+    deleted: "ನಿಮ್ಮ ಎಲ್ಲಾ ವಿವರಗಳನ್ನು ಅಳಿಸಲಾಗಿದೆ. ಧನ್ಯವಾದಗಳು.",
+    ui: { tap: "ಮಾತನಾಡಲು ಒತ್ತಿ", listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ… ಮುಗಿದ ಮೇಲೆ ಒತ್ತಿ", thinking: "ಅರ್ಥ ಮಾಡಿಕೊಳ್ಳುತ್ತಿದ್ದೇನೆ…", token: "ಟೋಕನ್", wait: "ಕಾಯುವ ಸಮಯ", mins: "ನಿಮಿಷ", morning: "ಬೆಳಿಗ್ಗೆ", afternoon: "ಮಧ್ಯಾಹ್ನ", night: "ರಾತ್ರಿ", after: "ಊಟದ ನಂತರ", before: "ಊಟದ ಮೊದಲು", any: "ಯಾವಾಗ ಬೇಕಾದರೂ", days: "{n} ದಿನ", tests: "ಪರೀಕ್ಷೆ", followUp: "ಮತ್ತೆ ಬರಬೇಕಾದ ದಿನ", plan: "ಡಾಕ್ಟರ್ ಒಪ್ಪಿದ ಔಷಧಿ ಕಾರ್ಡ್", casualty: "ತುರ್ತು ಚಿಕಿತ್ಸೆ · ನೆಲಮಹಡಿ", slower: "ನಿಧಾನವಾಗಿ", simpler: "ಸರಳವಾಗಿ", staff: "ಸಿಬ್ಬಂದಿ ಸಹಾಯ", warning: "ಎಚ್ಚರಿಕೆ", privacy: "'ಡಿಲೀಟ್' ಅಂತ ಹೇಳಿದರೆ ನಿಮ್ಮ ವಿವರ ಅಳಿಸಲಾಗುತ್ತದೆ." },
   },
   te: {
     consent: "నమస్కారం! నేను సాథీ, హోసూరు ప్రభుత్వ ఆసుపత్రి నుండి. క్యూలో నిలబడకుండా డాక్టర్‌ను చూడటానికి కొన్ని చిన్న ప్రశ్నలు అడుగుతాను. మీ వివరాలు సేవ్ చేయమంటారా?",
@@ -83,7 +91,11 @@ export const S = {
     planReady: "డాక్టర్ మీ మందుల వివరాలు పంపారు.",
     askHint: "మందుల గురించి సందేహం ఉంటే మైక్ నొక్కి అడగండి.",
     waiting: "మీ వంతు వచ్చినప్పుడు నేను పిలుస్తాను. కూర్చోండి.",
-    ui: { tap: "మాట్లాడటానికి నొక్కండి", listening: "వింటున్నాను… అయ్యాక నొక్కండి", thinking: "అర్థం చేసుకుంటున్నాను…", token: "టోకెన్", wait: "వేచి ఉండే సమయం", mins: "నిమి", morning: "ఉదయం", afternoon: "మధ్యాహ్నం", night: "రాత్రి", after: "భోజనం తర్వాత", before: "భోజనానికి ముందు", any: "ఎప్పుడైనా", days: "{n} రోజులు", tests: "పరీక్ష", followUp: "మళ్ళీ రావాల్సిన రోజు", plan: "డాక్టర్ ఆమోదించిన మందుల కార్డు", casualty: "అత్యవసర విభాగం · గ్రౌండ్ ఫ్లోర్" },
+    ahead5: "మీ ముందు ఇంకా {n} మంది ఉన్నారు. {room} దగ్గరికి వచ్చి కూర్చోండి.",
+    ahead2: "ఇంకా {n} మంది మాత్రమే. సిద్ధంగా ఉండండి, {room} దగ్గర ఉండండి.",
+    staff: "సిబ్బంది ఒకరు మీకు సహాయం చేయడానికి వస్తున్నారు. ప్రవేశద్వారం దగ్గర ఉన్న సహాయ కేంద్రానికి కూడా వెళ్ళవచ్చు.",
+    deleted: "మీ వివరాలన్నీ తొలగించబడ్డాయి. ధన్యవాదాలు.",
+    ui: { tap: "మాట్లాడటానికి నొక్కండి", listening: "వింటున్నాను… అయ్యాక నొక్కండి", thinking: "అర్థం చేసుకుంటున్నాను…", token: "టోకెన్", wait: "వేచి ఉండే సమయం", mins: "నిమి", morning: "ఉదయం", afternoon: "మధ్యాహ్నం", night: "రాత్రి", after: "భోజనం తర్వాత", before: "భోజనానికి ముందు", any: "ఎప్పుడైనా", days: "{n} రోజులు", tests: "పరీక్ష", followUp: "మళ్ళీ రావాల్సిన రోజు", plan: "డాక్టర్ ఆమోదించిన మందుల కార్డు", casualty: "అత్యవసర విభాగం · గ్రౌండ్ ఫ్లోర్", slower: "నెమ్మదిగా", simpler: "సులభంగా", staff: "సిబ్బంది సహాయం", warning: "హెచ్చరిక", privacy: "'డిలీట్' అని చెబితే మీ వివరాలు తొలగిస్తాం." },
   },
   hi: {
     consent: "नमस्ते! मैं साथी हूँ, होसूर सरकारी अस्पताल से। लाइन में खड़े हुए बिना डॉक्टर से मिलने के लिए मैं कुछ छोटे सवाल पूछूँगा। क्या आपकी जानकारी सेव कर लूँ?",
@@ -108,7 +120,11 @@ export const S = {
     planReady: "डॉक्टर ने आपकी दवाओं की जानकारी भेजी है।",
     askHint: "दवा के बारे में कोई सवाल हो तो माइक दबाकर पूछिए।",
     waiting: "आपकी बारी आने पर मैं बुलाऊँगा। बैठिए।",
-    ui: { tap: "बोलने के लिए दबाएँ", listening: "सुन रहा हूँ… बोलकर दबाएँ", thinking: "समझ रहा हूँ…", token: "टोकन", wait: "इंतज़ार", mins: "मिनट", morning: "सुबह", afternoon: "दोपहर", night: "रात", after: "खाने के बाद", before: "खाने से पहले", any: "कभी भी", days: "{n} दिन", tests: "जाँच", followUp: "फिर आना है", plan: "डॉक्टर द्वारा मंज़ूर दवा कार्ड", casualty: "इमरजेंसी · ग्राउंड फ़्लोर" },
+    ahead5: "आपसे पहले अभी {n} लोग हैं। {room} के पास आकर बैठिए।",
+    ahead2: "बस {n} लोग और हैं। तैयार रहिए, {room} के पास रहिए।",
+    staff: "स्टाफ़ का एक व्यक्ति आपकी मदद के लिए आ रहा है। आप गेट के पास हेल्प डेस्क पर भी जा सकते हैं।",
+    deleted: "आपकी सारी जानकारी मिटा दी गई है। धन्यवाद।",
+    ui: { tap: "बोलने के लिए दबाएँ", listening: "सुन रहा हूँ… बोलकर दबाएँ", thinking: "समझ रहा हूँ…", token: "टोकन", wait: "इंतज़ार", mins: "मिनट", morning: "सुबह", afternoon: "दोपहर", night: "रात", after: "खाने के बाद", before: "खाने से पहले", any: "कभी भी", days: "{n} दिन", tests: "जाँच", followUp: "फिर आना है", plan: "डॉक्टर द्वारा मंज़ूर दवा कार्ड", casualty: "इमरजेंसी · ग्राउंड फ़्लोर", slower: "धीरे", simpler: "आसान शब्दों में", staff: "स्टाफ़ से बात", warning: "चेतावनी", privacy: "'डिलीट' बोलने पर आपकी जानकारी मिटा दी जाएगी।" },
   },
   en: {
     consent: "Namaste! I'm Saathi from Hosur Government Hospital. I'll ask a few short questions so you can see the doctor without standing in the queue. Can I save your details?",
@@ -133,9 +149,16 @@ export const S = {
     planReady: "The doctor has sent your medicine details.",
     askHint: "If you have any doubt about your medicines, press the mic and ask.",
     waiting: "I will call you when it is your turn. Please sit.",
-    ui: { tap: "Tap to speak", listening: "Listening… tap when done", thinking: "Understanding…", token: "Token", wait: "Wait", mins: "min", morning: "Morning", afternoon: "Afternoon", night: "Night", after: "After food", before: "Before food", any: "Any time", days: "{n} days", tests: "Tests", followUp: "Come back", plan: "Doctor-approved medicine card", casualty: "Casualty · Ground floor" },
+    ahead5: "There are {n} people before you. Please come and sit near {room}.",
+    ahead2: "Only {n} ahead of you now. Please be ready near {room}.",
+    staff: "A staff member is coming to help you. You can also go to the help desk near the entrance.",
+    deleted: "All your details have been deleted. Thank you.",
+    ui: { tap: "Tap to speak", listening: "Listening… tap when done", thinking: "Understanding…", token: "Token", wait: "Wait", mins: "min", morning: "Morning", afternoon: "Afternoon", night: "Night", after: "After food", before: "Before food", any: "Any time", days: "{n} days", tests: "Tests", followUp: "Come back", plan: "Doctor-approved medicine card", casualty: "Casualty · Ground floor", slower: "Slower", simpler: "Simpler", staff: "Talk to staff", warning: "Warning signs", privacy: "Say 'delete' any time to erase your details." },
   },
 };
+
+// Saying one of these erases the patient's data (DPDP Act right to erasure).
+export const DELETE_WORDS = ["delete", "erase", "டெலீட்", "அழிச்சிடு", "அழித்துவிடு", "ಡಿಲೀಟ್", "ಅಳಿಸಿ", "డిలీట్", "తొలగించ", "डिलीट", "मिटा दो", "मिटाओ"];
 
 export const fill = (s, vars = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : `{${k}}`));
 

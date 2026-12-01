@@ -63,6 +63,7 @@
               <small id="chatStatus">online</small>
             </div>
             <span class="verified" title="Hospital verified">✓</span>
+            <button class="staff-btn" id="staffBtn" type="button" title="Talk to a staff member" aria-label="Talk to a staff member">🙋</button>
           </div>
 
           <div class="chat" id="chat" aria-live="polite"></div>
@@ -94,17 +95,29 @@
       <section class="console" aria-label="Hospital console">
         <div class="console-head">
           <p class="side-label"><span class="side-dot side-dot-hospital"></span>Hospital console · Front desk &amp; doctor</p>
-          <span class="console-meta"><span class="chip device-chip" id="deviceChip" hidden></span> <span id="consoleMeta">Dr. A. Rao · General Medicine · Room 4</span></span>
+          <span class="console-meta"><span class="chip device-chip" id="deviceChip" hidden></span> <span id="consoleMeta">Dr. A. Rao · General Medicine · Room 4</span>
+            <span class="view-toggle" role="tablist"><button type="button" data-view="desk">Front desk</button><button type="button" data-view="admin">Admin</button></span></span>
         </div>
 
         <div id="alerts" class="alerts" aria-live="assertive"></div>
 
-        <div class="console-grid">
+        <div class="console-grid" id="deskView">
           <aside class="queue card">
             <div class="card-head">
               <h2>Today's OPD queue</h2>
               <span class="count" id="queueCount">0</span>
             </div>
+            <div class="desk-bar">
+              <select id="deskDept" aria-label="Department"></select>
+              <button class="btn btn-primary btn-sm" id="callNextBtn" type="button">Call next</button>
+              <button class="btn btn-ghost btn-sm" id="walkInBtn" type="button">+ Walk-in</button>
+            </div>
+            <form class="walkin-form" id="walkInForm" hidden>
+              <input id="wiName" type="text" placeholder="Name" autocomplete="off" required />
+              <input id="wiAge" type="number" placeholder="Age" min="0" max="120" />
+              <select id="wiLang" aria-label="Language"></select>
+              <button class="btn btn-primary btn-sm" type="submit">Add</button>
+            </form>
             <ul class="queue-list" id="queueList"></ul>
           </aside>
 
@@ -118,6 +131,7 @@
             </div>
           </div>
         </div>
+        <div class="admin card" id="admin" hidden></div>
       </section>
     </main>
 

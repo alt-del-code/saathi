@@ -32,7 +32,7 @@ Without Docker (Node 20+):
 ```bash
 npm install
 npm start          # http://localhost:3000
-npm test           # 8 checks on the demo-video lines, no key needed
+npm test           # checks on the demo-video lines, no key needed
 ```
 
 ### Browser and voice notes
@@ -55,14 +55,20 @@ One page: a **WhatsApp-style patient phone** (simulator) on the left, the **hosp
 | 4 | **Emergency check** | Every sentence is checked (dog/animal bite, chest pain, breathlessness, bleeding, stroke, poisoning, unconsciousness, accident/burn, the word *emergency*). Intake stops, the patient is sent to Casualty in their language, and the console shows a red alert with the original words. A false alarm beats a missed one, so the keyword check runs even when Claude is on. |
 | 5 | **OPD token** | Department and room are picked from the complaint. A token card (large number, room, wait, QR) appears and is read aloud. |
 | 6 | **Console** | Live queue, English summary for the doctor, every answer beside the patient's own words, low-confidence answers highlighted. **See now** or **Send for vitals first**. |
+| 6a | **Front desk** | Queue per department (6 departments, 8 doctors, 30 seeded patients in 5 languages). **Call next**, **No-show**, **+ Walk-in**, and **★ Priority**: Saathi *suggests* priority for patients aged 60+ or pregnant, and staff decide. |
+| 6b | **Queue voice updates** | When the desk moves the line, the Saathi patient hears "5 people before you" and "2 people before you" once each, then "your turn", in their language. |
+| 6c | **Admin** | Patients, waiting, average wait (arrival → called in), longest wait and no-shows per department, plus Casualty count. |
 | 7 | **Interpreter** | Doctor speaks English, the patient hears their language. The patient answers on the phone, the doctor reads English. The doctor also sees a back-translation of what the patient heard. |
 | 8 | **Care plan** | Doctor dictates in English. It is structured into a medicine schedule, with an allergy cross-check. **Nothing reaches the patient until the doctor taps Approve.** |
 | 9 | **Voice care plan** | The patient gets a voice note in their language and a picture card (morning/afternoon/night, before/after food, days). Medicine timings come from fixed templates, never paraphrased. |
-| 10 | **Questions** | The patient can ask by voice. Answers come only from the approved plan; anything else goes to the doctor. |
+| 10 | **Questions** | The patient can ask by voice. Answers come only from the approved plan; anything else gets "I'll ask your doctor" and is **logged for the doctor** (❓ badge on the queue, English beside the original). |
+| 11 | **Hear it again** | Under every doctor message: **🐢 Slower** replays it slowly; **💬 Simpler** re-says it in simpler words (needs Claude). |
+| 12 | **Warning signs** | Warning signs the doctor dictates ("if the fever goes above 102, come immediately") plus a fixed safety line from a template appear on the card and in the voice note. The AI never adds its own. |
+| 13 | **Reach a human / delete my data** | 🙋 on the phone alerts the console and tells the patient where the help desk is. Saying **"delete"** (ಡಿಲೀಟ್, டெலீட், డిలీట్, डिलीट) erases the patient from this console and confirms in their language (DPDP right to erasure). |
 
 ### Not in the prototype yet (Round 3 / pilot)
 
-Real WhatsApp Business number; Sarvam AI / Bhashini speech models (22 languages, noisy wards, automatic language detection); live queue voice updates; medicine reminders; front-desk mode for patients without phones; ABHA / HMIS integration.
+Real WhatsApp Business number; Sarvam AI / Bhashini speech models (22 languages, noisy wards, automatic language detection); medicine reminders; front-desk mode for registering patients without phones by voice; ABHA / HMIS integration; a gender question and optional ABHA number in intake (the prototype asks about allergies instead); a database (everything lives in the browser tab today).
 
 ---
 

@@ -475,3 +475,57 @@ details.intake-fold[open] > summary .section-title::after { content: "Hide ▴";
 .device-chip.downloading { background: var(--sky-soft); border-color: #cfdeee; color: #2d5b8a; }
 .device-chip.unavailable { background: var(--surface-2); color: var(--muted); }
 .device-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; margin-right: 6px; vertical-align: 1px; }
+
+/* ---------- Front desk ---------- */
+.desk-bar { display: flex; gap: 6px; padding: 0 12px 10px; align-items: center; }
+.desk-bar select { flex: 1; min-width: 0; font: inherit; font-size: 13px; font-weight: 650; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.walkin-form { display: grid; grid-template-columns: 1fr 58px 88px auto; gap: 6px; padding: 0 12px 10px; }
+.walkin-form input, .walkin-form select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); min-width: 0; background: var(--surface); }
+.q-token { flex-direction: column; line-height: 1.1; }
+.q-token small { font-size: 10px; font-weight: 700; opacity: 0.75; }
+.q-sub, .q-foot { display: block; }
+.q-foot { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 3px; }
+.q-foot .status { margin-top: 0; }
+.q-item.past { opacity: 0.55; }
+.status.noshow { background: var(--surface-2); color: var(--muted); text-decoration: line-through; }
+.prio { font-size: 11px; font-weight: 750; padding: 2px 7px; border-radius: 6px; }
+.prio.on { background: var(--marigold); color: #fff; }
+.prio.hint { color: var(--marigold-ink); background: var(--marigold-soft); border: 1px dashed #f4d6a6; }
+.q-acts { display: inline-flex; gap: 4px; margin-left: auto; }
+.q-acts button { font: inherit; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.q-acts button:hover { background: var(--surface-2); }
+.q-badge { font-size: 11px; font-weight: 800; color: var(--danger-ink); }
+.lang-badge.saathi { background: var(--primary-soft); color: var(--primary-ink); }
+
+.view-toggle { display: inline-flex; margin-left: 10px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; vertical-align: middle; }
+.view-toggle button { font: inherit; font-size: 12px; font-weight: 700; padding: 5px 10px; border: 0; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.view-toggle button.on { background: var(--primary); color: #fff; }
+
+/* ---------- Admin ---------- */
+.admin { padding: 16px; }
+.admin-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+.tile { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); }
+.tile small { display: block; font-size: 12px; color: var(--muted); font-weight: 650; }
+.tile b { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tile b span { font-size: 13px; font-weight: 650; color: var(--muted); }
+.tile.danger { background: var(--danger-soft); border-color: #efb8ae; color: var(--danger-ink); }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 10px; }
+.admin-table th { text-align: left; font-size: 11.5px; color: var(--muted); font-weight: 700; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.admin-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+.bar { position: relative; min-width: 120px; height: 22px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--primary-soft); }
+.bar span { position: relative; padding-left: 7px; line-height: 22px; font-weight: 700; }
+
+/* ---------- Patient: staff help, re-say, privacy, warnings ---------- */
+.staff-btn { margin-left: 6px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.18); font-size: 16px; cursor: pointer; }
+.staff-btn:hover { background: rgba(255, 255, 255, 0.3); }
+.re-say { display: flex; gap: 6px; margin-top: 6px; }
+.re-say button { font: inherit; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.re-say button:disabled { opacity: 0.45; cursor: not-allowed; }
+.token-foot { padding: 6px 14px 10px; font-size: 11px; color: var(--muted); }
+.mc-warn { background: var(--danger-soft); }
+.mc-warn .mc-purpose { color: var(--danger-ink); }
+.alert.staff { background: var(--sky-soft); border-color: #cfdeee; }
+.panel.questions { border-color: #efb8ae; }
+.alert.staff .siren { background: #fff; animation: none; font-size: 22px; }
+.alert.staff h3 { color: #2d5b8a; }

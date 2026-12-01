@@ -161,6 +161,11 @@ Saathi covers the three moments where patients get stuck:
 - Emergency detection on every utterance with Casualty instruction and red console alert.
 - Department suggestion and OPD token card, read aloud.
 - Live queue with English summary, original transcript, low-confidence highlights, "See now" / "Send for vitals first".
+- Front desk per department: Call next, No-show, Walk-in, and Priority (suggested for patients over 60 or pregnant; staff decide).
+- Queue voice updates in the patient's language ("5 people before you", "2 people before you", "your turn").
+- Admin view: patient volume, average wait and no-shows per department.
+- Patient can ask to hear the doctor again slower or in simpler words, tap to reach a staff member, and say "delete" to erase their data.
+- Off-plan questions are logged for the doctor; warning signs appear on the medicine card.
 - Two-way tap-to-talk interpreter with back-translation.
 - Voice-dictated care plan, structured by Claude, doctor approval, then voice note and picture medicine card.
 - Voice Q&A answered only from the approved plan.
@@ -169,11 +174,10 @@ Saathi covers the three moments where patients get stuck:
 **Next: Round 3 and pilot (not in the prototype yet)**
 - Real WhatsApp Business (Cloud) API number instead of the web simulator.
 - Indian speech models (Sarvam AI / Bhashini) for 22 languages, noisy hospital audio and automatic language detection.
-- Live queue voice updates ("2 people ahead").
 - Medicine reminders.
 - Front-desk mode so staff can register patients without smartphones on the same screen.
 - ABHA and hospital HMIS integration (for example NextGen eHospital).
-- Analytics for hospital administrators.
+- Deeper analytics for hospital administrators (trends across days, per-doctor load).
 
 ---
 

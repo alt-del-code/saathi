@@ -197,7 +197,7 @@ Return summary_en (max 2 sentences: who, complaint, duration, allergies, anythin
 }
 
 // ---------- 3. Interpreter ----------
-export async function translate({ text, from, to }) {
+export async function translate({ text, from, to, simple = false }) {
   checkLang(from);
   checkLang(to);
   text = clip(text, 800);
@@ -208,7 +208,8 @@ export async function translate({ text, from, to }) {
       "Interpret one spoken sentence between a doctor and a patient in an OPD consultation.",
       `From ${LANG_NAMES[from]} to ${LANG_NAMES[to]}.
 Spoken text (speech-to-text, may have errors): """${text}"""
-Return text: the translation in ${LANG_NAMES[to]} (own script), natural spoken register, simple words, keep medicine names and numbers exactly.
+Return text: the translation in ${LANG_NAMES[to]} (own script), natural spoken register, simple words, keep medicine names and numbers exactly.${simple ? `
+The listener did not understand the first time: use the very simplest everyday words, very short sentences, no medical terms (explain them in plain words). Do not add or drop any instruction.` : ""}
 back_translation: translate your output back into ${LANG_NAMES[from]} literally, so the speaker can check what the listener heard.
 emergency: true if the patient describes an emergency symptom.`,
       S({ text: str, back_translation: str, emergency: bool }),
@@ -244,10 +245,10 @@ export async function carePlan({ dictation, lang, patient = {}, natives = {} }) 
       "Structure a doctor's spoken care plan. Do not add, remove or change any medicine, dose, timing or duration the doctor did not say.",
       `Doctor's dictation (English speech-to-text): """${dictation}"""
 Patient: ${clip(JSON.stringify(patient), 600)}. Patient language: ${LANG_NAMES[lang]}.
-Return diagnosis_en, diagnosis_native (${LANG_NAMES[lang]} script, everyday words a village grandparent understands; explain any medical term simply, e.g. "conjunctivitis" -> "eye infection (red eye)"), medicines (name with strength as said; purpose category; purpose_native = 3-6 simple ${LANG_NAMES[lang]} words describing what it is for, e.g. "the fever tablet"; morning/afternoon/night booleans; food before/after/any; days as integer, 0 if not said; note_en = the doctor's exact instruction), tests (English strings), tests_native (same tests in simple ${LANG_NAMES[lang]}, same order), advice_en (English strings), advice_native (each advice in short, simple spoken ${LANG_NAMES[lang]}, same order, explaining the reason in plain words if the doctor gave one), follow_up_days (integer, 0 if not said), follow_up_en.
+Return diagnosis_en, diagnosis_native (${LANG_NAMES[lang]} script, everyday words a village grandparent understands; explain any medical term simply, e.g. "conjunctivitis" -> "eye infection (red eye)"), medicines (name with strength as said; purpose category; purpose_native = 3-6 simple ${LANG_NAMES[lang]} words describing what it is for, e.g. "the fever tablet"; morning/afternoon/night booleans; food before/after/any; days as integer, 0 if not said; note_en = the doctor's exact instruction), tests (English strings), tests_native (same tests in simple ${LANG_NAMES[lang]}, same order), advice_en (English strings), advice_native (each advice in short, simple spoken ${LANG_NAMES[lang]}, same order, explaining the reason in plain words if the doctor gave one), follow_up_days (integer, 0 if not said), follow_up_en, warnings_en (only warning signs the doctor actually said, e.g. "if the fever goes above 102, come immediately"; empty if none; never add your own), warnings_native (same warnings in simple ${LANG_NAMES[lang]}, same order).
 Speech-to-text may garble medical words (e.g. "theological file mint" is likely "ophthalmic ointment"): fix obvious mishearings in the English fields, and add "CHECK:" to note_en whenever you had to guess.
 If the doctor says something unclear about a medicine, keep it and put "CHECK:" at the start of note_en.`,
-      S({ diagnosis_en: str, diagnosis_native: str, medicines: { type: "array", items: MED_SCHEMA }, tests: { type: "array", items: str }, tests_native: { type: "array", items: str }, advice_en: { type: "array", items: str }, advice_native: { type: "array", items: str }, follow_up_days: { type: "integer" }, follow_up_en: str }),
+      S({ diagnosis_en: str, diagnosis_native: str, medicines: { type: "array", items: MED_SCHEMA }, tests: { type: "array", items: str }, tests_native: { type: "array", items: str }, advice_en: { type: "array", items: str }, advice_native: { type: "array", items: str }, follow_up_days: { type: "integer" }, follow_up_en: str, warnings_en: { type: "array", items: str }, warnings_native: { type: "array", items: str } }),
       2500,
       25_000,
     );

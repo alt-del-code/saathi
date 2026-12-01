@@ -13,7 +13,7 @@
 
 1. **Everything shown is live.** Every patient and doctor line is spoken into the mic and goes through the real flow: Web Speech API, then Claude, then the screen. Nothing is pre-typed.
 2. **Cuts remove waiting time only.** Jump cuts may trim the gap while Claude thinks or TTS finishes. They never splice in a result that did not happen in that take. Put a small corner badge on screen for the whole video: `Live voice · cuts trim wait time only`.
-3. **Show only what the prototype does.** The patient phone is a WhatsApp-style simulator on a web page, not real WhatsApp. WhatsApp Business API, Sarvam/Bhashini, queue voice updates, reminders, front-desk mode, ABHA and HMIS integration and admin analytics are **next**. Name them only in the close, and say "next" out loud.
+3. **Show only what the prototype does.** The patient phone is a WhatsApp-style simulator on a web page, not real WhatsApp. WhatsApp Business API, Sarvam/Bhashini, reminders, front-desk mode (registering phone-less patients), ABHA and HMIS integration are **next**. Queue voice updates, the front-desk buttons and the admin view *are* built; show them only if there's time to spare. Name them only in the close, and say "next" out loud.
 4. **Roles.** Billgill does the presenter voice-over (VO) and the doctor voice. Nithish (or a family member) is the patient voice. For Scenario B, a real Kannada speaker for the patient is much better than a learner. If you are short on people, the presenter can voice the doctor. The patient must be a different voice.
 5. **System lines (what Saathi says) are illustrative.** The app generates its own wording. Do not re-record to match this script word for word. Caption whatever the app actually says.
 
@@ -117,7 +117,7 @@ Show each question as Saathi's voice note, then the patient's voice bubble. **Ju
 
 | Time | On screen | Presenter does / clicks | Exact words spoken |
 |---|---|---|---|
-| 2:35–2:50 | End card. Left: numbers. Right: "Next". Bottom: GitHub URL, "Team Doing AI". **Left column (with small source lines):** "98–260 min wait for a 6–13 min consult (Indian government hospital studies)" / "Only 1.8% fully understood their prescription (Delhi study)" / "QR fast track: only 30–40% use it (KC General, Bengaluru)". **Right column (Next, not in the prototype yet):** "WhatsApp Business API · Sarvam / Bhashini, 22 languages · Queue voice updates · Reminders · Front-desk mode · ABHA / HMIS · Pilot: Hosur GH or St. John's". | Static card, or a slow zoom. | **VO:** "In one study, under two in a hundred patients fully understood their prescription. Next: a real WhatsApp number and a four-week pilot at Hosur GH or St. John's. Saathi. Speak once. Skip the queue. Leave with clarity." |
+| 2:35–2:50 | End card. Left: numbers. Right: "Next". Bottom: GitHub URL, "Team Doing AI". **Left column (with small source lines):** "98–260 min wait for a 6–13 min consult (Indian government hospital studies)" / "Only 1.8% fully understood their prescription (Delhi study)" / "QR fast track: only 30–40% use it (KC General, Bengaluru)". **Right column (Next, not in the prototype yet):** "WhatsApp Business API · Sarvam / Bhashini, 22 languages · Reminders · Front-desk mode · ABHA / HMIS · Pilot: Hosur GH or St. John's". | Static card, or a slow zoom. | **VO:** "In one study, under two in a hundred patients fully understood their prescription. Next: a real WhatsApp number and a four-week pilot at Hosur GH or St. John's. Saathi. Speak once. Skip the queue. Leave with clarity." |
 
 **Total: 2:50.**
 

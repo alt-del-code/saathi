@@ -67,7 +67,12 @@ function readJson(req) {
 }
 
 async function serveStatic(req, res, pathname) {
-  const rel = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  let rel;
+  try {
+    rel = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  } catch {
+    return send(res, 400, "Bad request"); // malformed %-escape: must not crash the process
+  }
   const file = path.resolve(PUBLIC_DIR, rel);
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(res, 403, "Forbidden");
   try {
@@ -80,8 +85,29 @@ async function serveStatic(req, res, pathname) {
   }
 }
 
+// The API has no login (it's a demo), so with a key set it could be used as a free Claude proxy.
+// A per-client budget keeps one visitor from running up the bill. A full visit uses ~30 calls.
+const RATE_LIMIT = Number(process.env.RATE_LIMIT_PER_MIN) || 120;
+const hits = new Map(); // ip -> { start, n }
+function rateLimited(req) {
+  const ip = req.socket.remoteAddress || "?";
+  const t = Date.now();
+  const h = hits.get(ip);
+  if (!h || t - h.start > 60_000) {
+    if (hits.size > 5000) hits.clear();
+    hits.set(ip, { start: t, n: 1 });
+    return false;
+  }
+  return ++h.n > RATE_LIMIT;
+}
+
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://localhost");
+  let url;
+  try {
+    url = new URL(req.url, "http://localhost");
+  } catch {
+    return send(res, 400, "Bad request");
+  }
   const key = `${req.method} ${url.pathname}`;
 
   if (key === "GET /api/status") return send(res, 200, ai.status());
@@ -89,6 +115,7 @@ const server = http.createServer(async (req, res) => {
 
   const handler = routes[key];
   if (handler) {
+    if (rateLimited(req)) return send(res, 429, { error: "Too many requests. Please wait a minute." });
     try {
       const body = await readJson(req);
       const started = Date.now();
