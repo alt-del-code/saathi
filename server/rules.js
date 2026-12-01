@@ -358,7 +358,8 @@ export const T = {
     followUp: (n) => `${n} நாள் கழித்து மீண்டும் வாருங்கள்.`,
     danger: "மூச்சு திணறல், அதிக காய்ச்சல் அல்லது மயக்கம் வந்தால் உடனே மருத்துவமனைக்கு வாருங்கள்.",
     units: { eyedrops: "இரண்டு சொட்டு", ointment: "தடவவும்", tablet: "ஒரு மாத்திரை", none: "" },
-    adviceLabel: "அறிவுரை",
+    adviceLabel: "செய்ய வேண்டியவை",
+    closing: "சரி. உடம்பைப் பார்த்துக்கொள்ளுங்கள், சீக்கிரம் குணமாகுங்கள். ஏதாவது சந்தேகம் வந்தால் மைக்கை அழுத்திக் கேளுங்கள்.",
     unknown: "இதை டாக்டரிடம் கேட்டு சொல்கிறேன்.",
   },
   kn: {
@@ -373,7 +374,8 @@ export const T = {
     followUp: (n) => `${n} ದಿನದ ನಂತರ ಮತ್ತೆ ಬನ್ನಿ.`,
     danger: "ಉಸಿರಾಟ ತೊಂದರೆ, ಹೆಚ್ಚು ಜ್ವರ ಅಥವಾ ತಲೆ ಸುತ್ತು ಬಂದರೆ ತಕ್ಷಣ ಆಸ್ಪತ್ರೆಗೆ ಬನ್ನಿ.",
     units: { eyedrops: "ಎರಡು ಹನಿ", ointment: "ಹಚ್ಚಿ", tablet: "ಒಂದು ಮಾತ್ರೆ", none: "" },
-    adviceLabel: "ಸಲಹೆ",
+    adviceLabel: "ಮಾಡಬೇಕಾದದ್ದು",
+    closing: "ಸರಿ. ಆರೋಗ್ಯ ನೋಡಿಕೊಳ್ಳಿ, ಬೇಗ ಗುಣವಾಗಿ. ಸಂಶಯ ಬಂದರೆ ಮೈಕ್ ಒತ್ತಿ ಕೇಳಿ.",
     unknown: "ಇದನ್ನು ಡಾಕ್ಟರ್ ಹತ್ತಿರ ಕೇಳಿ ಹೇಳುತ್ತೇನೆ.",
   },
   te: {
@@ -388,7 +390,8 @@ export const T = {
     followUp: (n) => `${n} రోజుల తర్వాత మళ్ళీ రండి.`,
     danger: "ఊపిరి ఆడకపోతే, ఎక్కువ జ్వరం లేదా కళ్ళు తిరిగితే వెంటనే ఆసుపత్రికి రండి.",
     units: { eyedrops: "రెండు చుక్కలు", ointment: "రాయండి", tablet: "ఒక మాత్ర", none: "" },
-    adviceLabel: "సలహా",
+    adviceLabel: "చేయాల్సినవి",
+    closing: "సరే. ఆరోగ్యం జాగ్రత్త, త్వరగా కోలుకోండి. సందేహం వస్తే మైక్ నొక్కి అడగండి.",
     unknown: "ఇది డాక్టర్‌ని అడిగి చెబుతాను.",
   },
   hi: {
@@ -403,7 +406,8 @@ export const T = {
     followUp: (n) => `${n} दिन बाद फिर से आइए।`,
     danger: "सांस फूले, तेज़ बुखार हो या चक्कर आए तो तुरंत अस्पताल आइए।",
     units: { eyedrops: "दो बूँद", ointment: "लगाएँ", tablet: "एक गोली", none: "" },
-    adviceLabel: "सलाह",
+    adviceLabel: "क्या करें",
+    closing: "ठीक है। अपना ध्यान रखिए, जल्दी ठीक हो जाइए। कोई सवाल हो तो माइक दबाकर पूछिए।",
     unknown: "यह मैं डॉक्टर से पूछकर बताऊँगा।",
   },
   en: {
@@ -418,7 +422,8 @@ export const T = {
     followUp: (n) => `Come back after ${n} days.`,
     danger: "If you have trouble breathing, high fever or fainting, come to the hospital at once.",
     units: { eyedrops: "two drops", ointment: "apply", tablet: "one tablet", none: "" },
-    adviceLabel: "Advice",
+    adviceLabel: "What to do",
+    closing: "Okay. Take care and get well soon. If you have a doubt, press the mic and ask.",
     unknown: "I will ask your doctor and tell you.",
   },
 };
@@ -516,16 +521,27 @@ export function renderPlan(plan, lang, natives = {}) {
     }
   }
   const tests_native = (plan.tests || []).map((t, i) => plan.tests_native?.[i] || testNative(t, lang) || nat(t) || (untranslated.push(t), t));
+  // The browser translator needs whole sentences for context: offer the doctor's advice as one
+  // paragraph. Hand-written simple lines are used only when they cover every clause.
+  const adviceEn = plan.advice_en || [];
+  const adviceParagraph = adviceEn.length ? adviceEn.map((a) => a.replace(/[.!?]+$/, "")).join(". ") + "." : "";
+  const allCovered = adviceEn.every((a) => {
+    const hits = adviceMatches(a);
+    return hits.length && a.split(/\s+/).length <= 5 + hits.length * 5;
+  });
+  const paragraphNative = !plan.advice_native?.length && adviceParagraph && !allCovered ? nat(adviceParagraph) : null;
+  if (lang !== "en" && adviceParagraph && !allCovered && !paragraphNative && !plan.advice_native?.length) soft.push(adviceParagraph);
   const advice_native = plan.advice_native?.length
     ? plan.advice_native
-    : (plan.advice_en || []).flatMap((a) => {
+    : paragraphNative
+      ? [paragraphNative]
+      : adviceEn.flatMap((a) => {
         const hits = adviceMatches(a);
         const words = a.split(/\s+/).length;
         const covered = hits.length && words <= 5 + hits.length * 5;
         if (covered) return hits.map((h) => h[lang] || h.en);
         const n = nat(a);
         if (n) return [n];
-        if (lang !== "en") soft.push(a); // ask the browser to translate the whole clause
         if (hits.length) return hits.map((h) => h[lang] || h.en); // until then, the closest simple lines
         untranslated.push(a);
         return [a];
@@ -553,6 +569,22 @@ const Q_TIME = ["when", "time", "how many times", "எப்போ", "எப்�
 const Q_FOOD = ["food", "eat", "meal", "சாப்பா", "சாப்பிட", "ಊಟ", "ತಿಂಡಿ", "భోజనం", "తిన", "खाना", "खाने"];
 const Q_DAYS = ["how many days", "how long", "எத்தனை நாள்", "ಎಷ್ಟು ದಿನ", "ఎన్ని రోజులు", "कितने दिन"];
 const Q_BACK = ["come back", "again", "follow", "மீண்டும்", "திரும்ப", "ಮತ್ತೆ", "ಮರಳಿ", "మళ్ళీ", "फिर", "दोबारा"];
+
+// "எதுவும் இல்லை", "nothing", "thanks", "ok": the patient has no more questions.
+const QUESTION_MARKERS = ["?", "when", "what", "how", "why", "which", "can i", "should", "எப்போ", "எப்படி", "ஏன்", "என்ன", "எத்தனை", "எவ்வளவு", "ಯಾವಾಗ", "ಹೇಗೆ", "ಯಾಕೆ", "ಏನು", "ಎಷ್ಟು", "ఎప్పుడు", "ఎలా", "ఎందుకు", "ఏమి", "ఎన్ని", "कब", "कैसे", "क्यों", "क्या", "कितन"];
+const CLOSING = ["nothing", "no questions", "thanks", "thank you", "ok", "okay", "no", "எதுவும் இல்லை", "ஒன்னும் இல்ல", "ஒன்றும் இல்லை", "நன்றி", "சரி", "இல்ல", "ಏನೂ ಇಲ್ಲ", "ಏನಿಲ್ಲ", "ಧನ್ಯವಾದ", "ಸರಿ", "ಇಲ್ಲ", "ఏమీ లేదు", "ఏం లేదు", "ధన్యవాద", "సరే", "లేదు", "कुछ नहीं", "धन्यवाद", "शुक्रिया", "ठीक", "नहीं"];
+export function isClosing(question) {
+  // Closing only if the reply is made of closing words and fillers. "இந்த மாத்திரை சாப்பிடலாமா இல்லையா"
+  // contains "இல்ல" but is a real question, so what is left after removing them must be (almost) nothing.
+  const raw = norm(question);
+  if (!raw || raw.includes("?")) return false;
+  if (QUESTION_MARKERS.some((m) => m !== "?" && !LATIN.test(m) && raw.includes(m))) return false;
+  if (QUESTION_MARKERS.some((m) => LATIN.test(m) && new RegExp("(^|[^a-z])" + escapeRe(m) + "($|[^a-z])").test(raw))) return false;
+  let t = raw.replace(/[.!,।]/g, " ");
+  const FILLER = ["ங்க", "ங்", "sir", "madam", "doctor", "டாக்டர்", "அவ்வளவு தான்", "அவ்ளோ தான்", "that's all", "that is all", "ಅಷ್ಟೇ", "అంతే", "बस", "डॉक्टर", "ಡಾಕ್ಟರ್", "డాక్టర్", "ji", "जी", "ರಿ", "అండి"];
+  for (const w of [...CLOSING, ...FILLER].sort((a, b) => b.length - a.length)) t = t.split(norm(w)).join(" ");
+  return t.replace(/\s+/g, "").length <= 3;
+}
 
 export function answerFromPlan(question, plan, lang) {
   const L = T[lang] || T.en;
