@@ -56,6 +56,45 @@ npm run e2e        # with the app running: both demo scenarios + front desk in h
 - **Text-to-speech** uses the voices installed on the computer. On macOS add Tamil/Kannada/Telugu/Hindi voices in *System Settings → Accessibility → Spoken Content → System voice → Manage voices*. If a voice is missing, Saathi shows the reply as text and says so.
 - **No microphone?** Tap **∿** under the phone (or the sample buttons on the console). Sample lines go through exactly the same pipeline as speech.
 
+### Local open models (optional, no cloud)
+
+Saathi can run its ears, voice and a small brain **on your own computer** with open-weight models. Everything is **off by default**: `docker compose up` and `npm start` behave exactly as above until you start these.
+
+| Part | Open model | Size | What it replaces |
+|---|---|---|---|
+| 👂 Ears (speech → text) | Whisper large-v3-turbo, 4-bit (`mlx-community/whisper-large-v3-turbo-q4`) | 464 MB | Chrome's online speech recognition. Better with Kannada/Tamil speech mixed with English. |
+| 🗣 Voice (text → speech) | Meta MMS-TTS (`facebook/mms-tts-kan`, `facebook/mms-tts-tam`) | ~150–290 MB each | Voices installed on the device, so Saathi speaks on any phone or laptop |
+| 🧠 Brain (gap-filler) | Gemma 3 1B via Ollama (`gemma3:1b`) | ~0.8 GB | Used **only** when the built-in rules didn't understand an answer, or a doctor's sentence isn't in the phrasebook |
+
+**Safety:** emergencies and care plans never go to the small model; they stay on the rules (or Claude). Answers the small model gives are always read back to the patient for a yes, and a phone number or age that fails the rule checks is thrown away. If the voice service stops, the browser's own speech takes over.
+
+**Run it** (Apple Silicon Mac; needs Python 3.12, `ffmpeg`, [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com)):
+
+```bash
+# 1. Voice service: Whisper ears + MMS voice  (one-time setup, ~2 GB with packages)
+uv venv --python 3.12 voice/.venv
+uv pip install --python voice/.venv/bin/python mlx-whisper torch transformers fastapi uvicorn soundfile numpy
+voice/.venv/bin/hf download mlx-community/whisper-large-v3-turbo-q4
+voice/.venv/bin/hf download facebook/mms-tts-kan
+voice/.venv/bin/hf download facebook/mms-tts-tam
+voice/.venv/bin/python -m uvicorn server:app --app-dir voice --port 8000
+
+# 2. Small local brain (optional, another terminal)
+ollama pull gemma3:1b
+
+# 3. Saathi with both (another terminal)
+LOCAL_LLM_MODEL=gemma3:1b npm start
+```
+
+The top bar shows **Local open models · gemma3:1b** and, on hover, which local voices are running. With Docker, run the voice service and Ollama on the host and start with `VOICE_URL=http://host.docker.internal:8000 LOCAL_LLM_MODEL=gemma3:1b docker compose up`.
+
+**Test it** (with steps 1–3 running):
+
+```bash
+sh test/make-test-audio.sh /tmp/saathi-audio     # records the demo lines with macOS's Kannada and Tamil voices
+npm run test:local -- /tmp/saathi-audio          # speech -> Whisper -> Saathi, rules vs gemma3:1b, MMS voice, emergency safety
+```
+
 ---
 
 ## What works in this prototype
@@ -114,6 +153,8 @@ Browser (Chrome)                          Node.js server (no framework)
 | `public/js/i18n.js` | Every patient-facing sentence in Tamil, Kannada, Telugu, Hindi and English |
 | `public/js/speech.js` | Speech-to-text and text-to-speech wrappers |
 | `test/rules.test.js` | Unit checks on the exact demo lines (`npm test`) |
+| `voice/server.py` | Optional local voice service: Whisper (ears) and MMS-TTS (voice) on this computer |
+| `test/local-models.mjs` | Local-model checks (`npm run test:local`); `test/make-test-audio.sh` records the test lines |
 | `test/e2e.mjs` | Both stories, every view and the guided demo in headless Chrome (`npm run e2e`) |
 | `docs/` | Pitch deck (text + `Saathi-pitch-deck.pdf`) and demo video script |
 
@@ -125,6 +166,9 @@ Browser (Chrome)                          Node.js server (no framework)
 | `CLAUDE_MODEL` | `claude-opus-5-5` | |
 | `CLAUDE_EFFORT` | `low` | Kept low so voice turns stay quick |
 | `PORT` | `3000` | |
+| `LOCAL_LLM_MODEL` | *(empty)* | Optional small Ollama model (e.g. `gemma3:1b`) that fills gaps the rules miss. Empty = off. |
+| `OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama runs |
+| `VOICE_URL` | `http://127.0.0.1:8000` | Local voice service (`voice/server.py`). Not running = browser speech. |
 | `RATE_LIMIT_PER_MIN` | `120` | API calls per client per minute (protects a deployed key) |
 
 ### Safety choices
