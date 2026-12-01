@@ -138,7 +138,7 @@ export function extractPhone(transcript) {
 
 // ---------- Symptoms -> English + department ----------
 const SYMPTOMS = [
-  { en: "fever", dept: "General Medicine", words: ["fever*", "temperature", "காய்ச்சல்", "ஜுரம்", "ಜ್ವರ", "జ్వరం", "జ్వరము", "बुखार", "बुख़ार", "ताप"] },
+  { en: "fever", dept: "General Medicine", words: ["fever*", "temperature", "காய்ச்சல்", "ஜுரம்", "ಜ್ವರ", "జ్వరం", "జ్వరము", "बुखार", "बुख़ार", "ताप", "ಫೀವರ್", "ಫಿವರ್", "ஃபீவர்", "ఫీవర్", "फीवर", "फ़ीवर"] }, // "fever" written in each script by speech-to-text
   { en: "cough", dept: "General Medicine", words: ["cough*", "இருமல்", "ಕೆಮ್ಮು", "దగ్గు", "खांसी", "खाँसी"] },
   { en: "cold / runny nose", dept: "General Medicine", words: ["cold", "சளி", "ಶೀತ", "ನೆಗಡಿ", "జలుబు", "जुकाम", "ज़ुकाम", "सर्दी"] },
   { en: "headache", dept: "General Medicine", words: ["headache", "தலைவலி", "தலை வலி", "ತಲೆನೋವು", "ತಲೆ ನೋವು", "తలనొప్పి", "తల నొప్పి", "सिरदर्द", "सर दर्द", "सिर में दर्द"] },

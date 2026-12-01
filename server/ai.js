@@ -269,29 +269,9 @@ emergency: true if the patient describes an emergency symptom.`,
       800,
     );
   const em = from !== "en" ? R.detectEmergency(text) : { flag: false };
-  if (useLocal()) {
-    const base = rules();
-    // Doctor's sentence is in the phrasebook: its reviewed wording beats any small model.
-    if (from === "en" && base.matched) return { ...base, source: "demo", emergency: em.flag };
-    try {
-      const one = (t, f, to2) =>
-        localJSON(
-          "Translate one spoken sentence between a doctor and a patient. Translate only; do not answer it or add anything.",
-          `From ${LANG_NAMES[f]} to ${LANG_NAMES[to2]}${to2 === "en" ? "" : ` (write in ${LANG_NAMES[to2]} script)`}. Keep medicine names and numbers exactly.${simple ? " Use the simplest everyday words." : ""}
-Text: """${t}"""`,
-          S({ text: str }),
-        ).then((r) => String(r.text || "").trim());
-      const out = await one(text, from, to);
-      if (!out) throw new Error("empty translation");
-      // The doctor always gets a check: a back-translation of what the patient will hear,
-      // or, for the patient's words, the medical keywords the rules picked out.
-      const back = from === "en" ? await one(out, to, from) : base.matched ? base.text : "";
-      return { text: out, back_translation: back, matched: true, source: "local", emergency: em.flag };
-    } catch (err) {
-      console.warn("[translate] local model failed, using phrasebook:", err.message);
-      return { ...base, source: "demo", emergency: em.flag };
-    }
-  }
+  // No local-model translation: in testing gemma3:1b changed medical meaning ("no cough, no vomiting,
+  // drinking less water" came out as "The doctor is thinking, the patient is guessing"). Without Claude,
+  // the reviewed phrasebook + rules (and the browser's on-device translator) are used instead.
   const out = await withFallback("translate", claude, rules);
   return { ...out, emergency: Boolean(out.emergency || em.flag) };
 }

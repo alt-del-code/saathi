@@ -24,8 +24,8 @@ const EXPECT = [
   ["age", (r) => r.value === "62", "62"],
   ["problem", (r) => /fever/.test(r.value) && /pain|ache/.test(r.value), "fever + body pain"],
   ["since", (r) => r.value === "3 days", "3 days"],
-  [null, null, "no cough, no vomiting, less water (interpreter)"],
-  [null, null, "before or after food? (question)"],
+  ["@translate", (tr) => /water/i.test(tr.text) && /cough/i.test(tr.text), "doctor reads: no cough, no vomiting, less water"],
+  ["@transcript", (s) => s.text === "" || (/ಊಟ/.test(s.text) && !/(\S+)(\s+\1){3}/.test(s.text)), "a real sentence, or empty (= ask again), never a loop"],
   ["consent", (r) => r.emergency?.flag === true, "EMERGENCY (dog bite)"],
   ["problem", (r) => /fever/.test(r.value) && /head/.test(r.value), "fever + headache"],
 ];
@@ -36,9 +36,13 @@ if (dir) {
     const s = await post(`/api/stt?lang=${lang}`, readFileSync(join(dir, `${file}.wav`)), "audio/wav").then((r) => r.json());
     const ms = Date.now() - t0;
     const [field, ok, want] = EXPECT[i] || [];
-    if (!field) {
+    if (field === "@translate") {
       const tr = await post("/api/translate", { text: s.text, from: lang, to: "en" }).then((r) => r.json());
-      check(`Ears ${file}: “${spoken}”`, Boolean(s.text), `heard “${s.text}” (${ms} ms) → doctor reads: ${tr.text}`);
+      check(`Ears ${file}: “${spoken}”`, ok(tr), `heard “${s.text}” (${ms} ms) → doctor reads: ${tr.text} [${tr.source}] (want ${want})`);
+      continue;
+    }
+    if (field === "@transcript") {
+      check(`Ears ${file}: “${spoken}”`, ok(s), `heard “${s.text || "(nothing usable → Saathi asks again)"}” (${ms} ms) (want ${want})`);
       continue;
     }
     const r = await post("/api/intake", { lang, field, transcript: s.text }).then((r) => r.json());
@@ -66,7 +70,7 @@ const em = await post("/api/intake", { lang: "kn", field: "problem", transcript:
 check("Safety: dog bite still an emergency in local mode", em.emergency?.flag === true, em.emergency?.reason_en);
 // Translation of a doctor sentence that isn't in the phrasebook
 const tr = await post("/api/translate", { text: "Please avoid oily food and sleep early for one week.", from: "en", to: "kn" }).then((r) => r.json());
-check("Brain: doctor sentence outside the phrasebook → Kannada", /[ಀ-೿]/.test(tr.text), `${tr.text} | back: ${tr.back_translation} [${tr.source}]`);
+check("Safety: the small local model never translates medical speech", tr.source !== "local", `[${tr.source}] ${tr.text}`);
 
 // ---------- 3. Voice ----------
 for (const lang of ["kn", "ta"]) {

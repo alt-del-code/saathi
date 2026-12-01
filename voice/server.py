@@ -32,15 +32,34 @@ LANGS = {"ta", "kn", "te", "hi", "en"}
 MAX_AUDIO = 10 * 1024 * 1024
 MAX_TEXT = 1500
 
-# Whisper drifts on code-mixed speech; a short prompt in the patient's script with the English words
-# people actually mix in ("fever", "BP", "tablet") keeps both in the transcript.
+# A short prompt written entirely in the patient's script keeps Whisper writing that script (with a
+# Latin-letter prompt it often answers in Latin letters: "Fever bandide, my kai nobu"), and keeps
+# English medical words in that script too (ಫೀವರ್, ಬಿಪಿ). Tested on the demo-script lines.
 PROMPTS = {
-    "kn": "ಕನ್ನಡ ಮತ್ತು English ಮಿಶ್ರ ಮಾತು: fever, BP, sugar, tablet, ಜ್ವರ, ನೋವು.",
-    "ta": "தமிழ் மற்றும் English கலந்த பேச்சு: fever, BP, sugar, tablet, காய்ச்சல், வலி.",
-    "te": "తెలుగు మరియు English కలిసిన మాట: fever, BP, sugar, tablet, జ్వరం, నొప్పి.",
-    "hi": "हिंदी और English मिली बातचीत: fever, BP, sugar, tablet, बुखार, दर्द।",
+    "kn": "ನಮಸ್ಕಾರ. ನನಗೆ ಜ್ವರ ಬಂದಿದೆ, ಮೈ ಕೈ ನೋವು. ಮೂರು ದಿನ ಆಯ್ತು. ಫೀವರ್, ಬಿಪಿ, ಶುಗರ್, ಟ್ಯಾಬ್ಲೆಟ್.",
+    "ta": "வணக்கம். எனக்கு ரெண்டு நாளா காய்ச்சல், தலைவலி. மூணு நாள் ஆச்சு.",
+    "te": "నమస్కారం. నాకు రెండు రోజులుగా జ్వరం, తలనొప్పి. ఫీవర్, బీపీ, షుగర్, టాబ్లెట్.",
+    "hi": "नमस्ते। मुझे दो दिन से बुखार और सिर दर्द है। फीवर, बीपी, शुगर, टैबलेट।",
     "en": "Patient at an Indian hospital OPD: fever, BP, sugar, tablet, paracetamol.",
 }
+SCRIPT = {"kn": r"[\u0C80-\u0CFF]", "ta": r"[\u0B80-\u0BFF]", "te": r"[\u0C00-\u0C7F]", "hi": r"[\u0900-\u097F]"}
+
+
+def _looping(text: str) -> bool:
+    """Whisper's typical failure: the same word over and over ("ಮೂರ್, ಮೂರ್, ಮೂರ್ …")."""
+    words = re.findall(r"\w+", text)
+    if len(words) < 6:
+        return False
+    return max(words.count(w) for w in set(words)) / len(words) > 0.4
+
+
+def _wrong_script(text: str, lang: str) -> bool:
+    """Kannada/Tamil/Telugu/Hindi answer written in Latin letters: the rules can't read it."""
+    if lang not in SCRIPT or not text:
+        return False
+    native = len(re.findall(SCRIPT[lang], text))
+    latin = len(re.findall(r"[A-Za-z]", text))
+    return native < latin
 
 app = FastAPI(title="Saathi local voice")
 _lock = threading.Lock()  # MLX and torch models are not shared safely across threads
@@ -111,22 +130,33 @@ async def stt(request: Request, lang: str = Query(...)):
     import mlx_whisper
 
     t0 = time.time()
-    with _lock:
-        r = mlx_whisper.transcribe(
-            audio,
-            path_or_hf_repo=STT_MODEL,
-            language=lang,
-            task="transcribe",
-            initial_prompt=PROMPTS.get(lang),
-            condition_on_previous_text=False,
-            temperature=0.0,
-            no_speech_threshold=0.6,
-        )
-    text = " ".join(s["text"].strip() for s in r.get("segments", []) if s.get("no_speech_prob", 0) < 0.6).strip()
-    # Whisper sometimes echoes the prompt on silence; never pass that on as the patient's words.
-    if text and text in PROMPTS.get(lang, ""):
-        text = ""
-    return {"text": text, "ms": int((time.time() - t0) * 1000)}
+
+    def run(prompt):
+        with _lock:
+            r = mlx_whisper.transcribe(
+                audio,
+                path_or_hf_repo=STT_MODEL,
+                language=lang,
+                task="transcribe",
+                initial_prompt=prompt,
+                condition_on_previous_text=False,
+                temperature=(0.0, 0.2, 0.4),
+                compression_ratio_threshold=2.0,
+                no_speech_threshold=0.6,
+            )
+        t = " ".join(s["text"].strip() for s in r.get("segments", []) if s.get("no_speech_prob", 0) < 0.6).strip()
+        return "" if t and t in (prompt or "") else t  # an echo of the prompt is not the patient's words
+
+    # Native-script prompt first; if that loops or comes out in Latin letters, try without a prompt.
+    # Still bad -> return nothing, so Saathi asks the patient to say it again instead of guessing.
+    tries = []
+    for prompt in (PROMPTS.get(lang), None):
+        text = run(prompt)
+        tries.append(text)
+        if text and not _looping(text) and not _wrong_script(text, lang):
+            return {"text": text, "ms": int((time.time() - t0) * 1000)}
+    print(f"[stt] {lang}: no usable transcript, asking to repeat. Tried: {tries}")
+    return {"text": "", "ms": int((time.time() - t0) * 1000), "rejected": tries}
 
 
 def _tts_model(lang: str):
